@@ -109,13 +109,13 @@ class HidBackend(BoardBackend):
 
         # --- Initialize extension controller ---
         self._write_register(EXT_INIT_ADDR1, b"\x55")
-        time.sleep(0.05)
+        time.sleep(0.1)
         self._write_register(EXT_INIT_ADDR2, b"\x00")
-        time.sleep(0.05)
+        time.sleep(0.1)
 
-        # --- Verify it's a balance board ---
+        # --- Verify it's a balance board (non-fatal) ---
         ext_type = self._read_register(EXT_TYPE_ADDR, 6)
-        if ext_type and ext_type != BB_EXT_TYPE:
+        if ext_type and len(ext_type) == 6 and ext_type != BB_EXT_TYPE:
             self.close()
             raise RuntimeError(
                 "Connected Wiimote device is not a Balance Board. "
@@ -176,17 +176,18 @@ class HidBackend(BoardBackend):
             if report is None:
                 break
 
-            # Report 0x21 layout: [buttons(2)] [size_error(1)] [addr(2)] [data(16)]
-            if len(report) < 21:
+            # Report 0x21 layout (with report ID from hidapi):
+            # [0x21] [buttons(2)] [size_error(1)] [addr(2)] [data(16)]
+            if len(report) < 22:
                 break
 
-            size_error = report[2]
+            size_error = report[3]
             chunk_size = ((size_error >> 4) & 0x0F) + 1
             error_flag = size_error & 0x0F
             if error_flag != 0:
                 break
 
-            chunk = report[5:5 + chunk_size]
+            chunk = report[6:6 + chunk_size]
             result.extend(chunk)
             remaining -= chunk_size
 
