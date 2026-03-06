@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 
 from PyQt5.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QDockWidget, QMenu,
-    QAction, QSizePolicy, QLabel, QPushButton,
+    QMainWindow, QWidget, QVBoxLayout, QDockWidget, QMenu,
+    QAction, QSizePolicy, QPushButton,
 )
 from PyQt5.QtCore import Qt, pyqtSignal
 
@@ -31,39 +31,36 @@ _DOCK_FEATURES = (
 )
 
 
-class _DockTitleBar(QWidget):
-    """Custom title bar with a 'Dock' button that appears when floating."""
+class _UnclosableDock(QDockWidget):
+    """QDockWidget that ignores close events and shows a 'Dock' button
+    as a floating overlay when the panel is undocked."""
 
-    def __init__(self, title: str, parent: QDockWidget) -> None:
-        super().__init__(parent)
-        self._dock = parent
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 2, 4, 2)
-        layout.setSpacing(4)
-
-        self._label = QLabel(title)
-        layout.addWidget(self._label, stretch=1)
-
-        self._dock_btn = QPushButton("Dock")
+    def __init__(self, title: str, parent=None) -> None:
+        super().__init__(title, parent)
+        self._dock_btn = QPushButton("Dock", self)
         self._dock_btn.setCursor(Qt.PointingHandCursor)
-        self._dock_btn.setFixedHeight(20)
-        self._dock_btn.clicked.connect(lambda: self._dock.setFloating(False))
+        self._dock_btn.setFixedSize(50, 22)
+        self._dock_btn.clicked.connect(lambda: self.setFloating(False))
         self._dock_btn.hide()
-        layout.addWidget(self._dock_btn)
+        self.topLevelChanged.connect(self._on_float_changed)
+        theme.get_notifier().theme_changed.connect(self._apply_btn_theme)
+        self._apply_btn_theme()
 
-        self._dock.topLevelChanged.connect(self._on_float_changed)
-        self.apply_theme()
-        theme.get_notifier().theme_changed.connect(self.apply_theme)
+    def closeEvent(self, event) -> None:  # noqa: N802
+        event.ignore()
+        self.setFloating(False)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        # Keep button in top-right corner
+        self._dock_btn.move(self.width() - self._dock_btn.width() - 6, 4)
 
     def _on_float_changed(self, floating: bool) -> None:
         self._dock_btn.setVisible(floating)
+        self._dock_btn.raise_()
 
-    def apply_theme(self) -> None:
+    def _apply_btn_theme(self) -> None:
         t = theme.current_theme()
-        self._label.setStyleSheet(
-            f"color: {t['text_muted']}; font-size: 11px;"
-        )
         self._dock_btn.setStyleSheet(
             f"QPushButton {{ background: {t['button_bg']}; color: {t['text']};"
             f" border: none; padding: 1px 8px; border-radius: 3px; font-size: 10px; }}"
@@ -71,20 +68,11 @@ class _DockTitleBar(QWidget):
         )
 
 
-class _UnclosableDock(QDockWidget):
-    """QDockWidget that ignores close events (prevents the OS window-frame X
-    button from hiding the dock when it is floating)."""
-
-    def closeEvent(self, event) -> None:  # noqa: N802
-        event.ignore()
-
-
 def _make_dock(title: str, object_name: str, widget: QWidget) -> _UnclosableDock:
     """Create a QDockWidget with consistent settings."""
     dock = _UnclosableDock(title)
     dock.setObjectName(object_name)
     dock.setFeatures(_DOCK_FEATURES)
-    dock.setTitleBarWidget(_DockTitleBar(title, dock))
     dock.setWidget(widget)
     # Allow docks to be resized very small — override content minimumSizeHint
     widget.setMinimumSize(80, 60)
