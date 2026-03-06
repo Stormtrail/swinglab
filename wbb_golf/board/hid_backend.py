@@ -43,19 +43,21 @@ class HidBackend(BoardBackend):
     """Reads the Wii Balance Board as an HID device via hidapi."""
 
     def __init__(self) -> None:
-        self._device: hid.Device | None = None
+        self._device: hid.device | None = None
 
     def open(self) -> None:
+        self._device = hid.device()
         try:
-            self._device = hid.Device(WBB_VID, WBB_PID)
-        except hid.HIDException as e:
+            self._device.open(WBB_VID, WBB_PID)
+        except IOError as e:
+            self._device = None
             raise RuntimeError(
                 "Wii Balance Board not found via HID. "
                 "Make sure it is paired in your OS Bluetooth settings and connected. "
                 f"({e})"
             ) from e
 
-        self._device.nonblocking = True
+        self._device.set_nonblocking(1)
 
         # Set reporting mode: continuous, buttons + extension bytes
         self._send_report(REPORT_SET_MODE)
