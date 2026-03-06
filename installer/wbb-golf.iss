@@ -2,7 +2,9 @@
 ; Produces ShanktaurySwingLab-Setup-{version}.exe
 
 #define MyAppName "Shanktuary Swing Lab"
-#define MyAppVersion "0.1.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "0.0.0-dev"
+#endif
 #define MyAppPublisher "Shanktuary Swing Lab Contributors"
 #define MyAppExeName "ShanktaurySwingLab.exe"
 

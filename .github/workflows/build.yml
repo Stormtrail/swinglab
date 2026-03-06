@@ -43,11 +43,23 @@ jobs:
         run: pyinstaller wbb_golf.spec
 
       # ── Windows: Inno Setup installer ──
+      - name: Determine version
+        if: runner.os == 'Windows'
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "ver=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ver=0.0.0-dev" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Windows installer
         if: runner.os == 'Windows'
         uses: Minionguyjpro/Inno-Setup-Action@v1.2.5
         with:
           path: installer/wbb-golf.iss
+          options: /DMyAppVersion=${{ steps.version.outputs.ver }}
 
       - name: Upload Windows artifact
         if: runner.os == 'Windows'

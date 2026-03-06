@@ -15,7 +15,17 @@ excludes = []
 icon_path = None
 
 if sys.platform == "win32":
-    binaries = collect_dynamic_libs("hid")
+    # The 'hid' package loads hidapi.dll via ctypes at runtime.
+    # collect_dynamic_libs won't find it, so locate it manually.
+    import hid as _hid
+    _hid_dir = os.path.dirname(_hid.__file__)
+    _dll_candidates = [
+        os.path.join(_hid_dir, "hidapi.dll"),
+        os.path.join(_hid_dir, "libhidapi-0.dll"),
+    ]
+    for _dll in _dll_candidates:
+        if os.path.exists(_dll):
+            binaries.append((_dll, "."))
     hiddenimports = ["hid"]
     excludes = ["evdev"]
     icon_path = os.path.join("assets", "wbb-golf.ico")
