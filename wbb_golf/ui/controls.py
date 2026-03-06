@@ -7,6 +7,7 @@ from PyQt5.QtCore import pyqtSignal
 class ControlsWidget(QWidget):
     """Toolbar-style control panel emitting signals on user actions."""
 
+    pair_clicked = pyqtSignal()
     connect_clicked = pyqtSignal()
     simulate_clicked = pyqtSignal()
     record_clicked = pyqtSignal()
@@ -29,6 +30,10 @@ class ControlsWidget(QWidget):
             " padding-right: 10px;"
         )
         layout.addWidget(brand)
+
+        self._pair_btn = QPushButton("Pair Board")
+        self._pair_btn.clicked.connect(self.pair_clicked.emit)
+        layout.addWidget(self._pair_btn)
 
         self._connect_btn = QPushButton("Connect Board")
         self._connect_btn.clicked.connect(self.connect_clicked.emit)

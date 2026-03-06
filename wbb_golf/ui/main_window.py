@@ -125,6 +125,7 @@ class MainWindow(QMainWindow):
         self._viz_tabs.camera_add_requested.connect(self._on_add_camera)
 
         # --- Signals ---
+        self._controls.pair_clicked.connect(self._on_pair)
         self._controls.connect_clicked.connect(self._on_connect)
         self._controls.simulate_clicked.connect(self._on_simulate)
         self._controls.record_clicked.connect(self._on_record)
@@ -168,6 +169,16 @@ class MainWindow(QMainWindow):
 
         if not self._timer.isActive():
             self._timer.start(self.UPDATE_INTERVAL_MS)
+
+    def _on_pair(self) -> None:
+        if sys.platform == "win32":
+            from .pair_dialog import PairDialog
+            dlg = PairDialog(self)
+            dlg.exec_()
+        else:
+            self._controls.set_status(
+                "Use your OS Bluetooth settings to pair", "orange"
+            )
 
     def _on_connect(self) -> None:
         try:
