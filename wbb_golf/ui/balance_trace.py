@@ -5,6 +5,7 @@ import pyqtgraph as pg
 
 from ..board.base import BOARD_LENGTH
 from ..processing.cop import CoPSample
+from . import theme
 
 
 class BalanceTraceWidget(pg.PlotWidget):
@@ -19,14 +20,13 @@ class BalanceTraceWidget(pg.PlotWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setBackground("k")
-        self.setTitle("Balance Trace (per-foot front/back)", color="w")
         self.setLabel("bottom", "Time", units="s")
         self.setLabel("left", "CoP Y", units="mm")
 
         hl = BOARD_LENGTH / 2
         self.setYRange(-hl, hl)
-        self.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen("w", width=0.5, style=2)))
+        self._zero_line = pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen("w", width=0.5, style=2))
+        self.addItem(self._zero_line)
 
         self._left_line = self.plot(pen=pg.mkPen("#66aaff", width=2), name="Left foot")
         self._right_line = self.plot(pen=pg.mkPen("#ff6666", width=2), name="Right foot")
@@ -36,6 +36,9 @@ class BalanceTraceWidget(pg.PlotWidget):
         self._left_y: list[float] = []
         self._right_y: list[float] = []
         self._t0: float | None = None
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     def update(self, sample: CoPSample) -> None:
         if self._t0 is None:
@@ -84,3 +87,9 @@ class BalanceTraceWidget(pg.PlotWidget):
         self._t0 = None
         self._left_line.clear()
         self._right_line.clear()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setBackground(t["plot_bg"])
+        self.setTitle("Balance Trace (per-foot front/back)", color=t["plot_fg"])
+        self._zero_line.setPen(pg.mkPen(t["plot_grid"], width=0.5, style=2))

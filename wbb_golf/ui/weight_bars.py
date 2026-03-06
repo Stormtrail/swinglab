@@ -4,6 +4,7 @@ from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QProgress
 from PyQt5.QtCore import Qt
 
 from ..processing.cop import CoPSample
+from . import theme
 
 
 class WeightBarsWidget(QWidget):
@@ -17,19 +18,11 @@ class WeightBarsWidget(QWidget):
 
         # Header row with title + close button
         header_row = QHBoxLayout()
-        header_label = QLabel("Detailed Metrics")
-        header_label.setStyleSheet(
-            "font-size: 13px; font-weight: bold; color: #ccc;"
-        )
-        header_row.addWidget(header_label)
+        self._header_label = QLabel("Detailed Metrics")
+        header_row.addWidget(self._header_label)
         header_row.addStretch()
         self._close_btn = QPushButton("\u2715")
         self._close_btn.setFixedSize(22, 22)
-        self._close_btn.setStyleSheet(
-            "QPushButton { background: transparent; color: #888; border: none;"
-            " font-size: 14px; }"
-            "QPushButton:hover { color: white; }"
-        )
         self._close_btn.setCursor(Qt.PointingHandCursor)
         self._close_btn.clicked.connect(self._on_close)
         header_row.addWidget(self._close_btn)
@@ -39,7 +32,6 @@ class WeightBarsWidget(QWidget):
 
         # Total weight
         self._total_label = QLabel("Total: -- kg")
-        self._total_label.setStyleSheet("font-size: 18px; font-weight: bold; color: white;")
         layout.addWidget(self._total_label)
 
         # Swing phase
@@ -59,12 +51,10 @@ class WeightBarsWidget(QWidget):
 
         # Compression readout
         self._compression_label = QLabel("Compression: --")
-        self._compression_label.setStyleSheet("font-size: 14px; color: #aaaaaa;")
         layout.addWidget(self._compression_label)
 
         # Force angle readout
         self._angle_label = QLabel("Angle: --")
-        self._angle_label.setStyleSheet("font-size: 14px; color: #aaaaaa;")
         layout.addWidget(self._angle_label)
 
         # Rotational torque readout
@@ -123,7 +113,6 @@ class WeightBarsWidget(QWidget):
 
         # Corner bars
         corner_label = QLabel("Corner Loads")
-        corner_label.setStyleSheet("color: gray; font-size: 12px;")
         layout.addWidget(corner_label)
 
         self._corner_bars: dict[str, tuple[QLabel, QProgressBar]] = {}
@@ -150,7 +139,6 @@ class WeightBarsWidget(QWidget):
 
         # Per-foot pressure estimation
         foot_label = QLabel("Per-Foot Pressure")
-        foot_label.setStyleSheet("color: gray; font-size: 12px;")
         layout.addWidget(foot_label)
 
         # Left foot: weight + front/back bar
@@ -205,7 +193,6 @@ class WeightBarsWidget(QWidget):
         shot_layout.setContentsMargins(0, 0, 0, 0)
 
         shot_header = QLabel("Last Shot")
-        shot_header.setStyleSheet("color: gray; font-size: 12px;")
         shot_layout.addWidget(shot_header)
 
         self._shot_ball_speed = QLabel("Ball: -- mph")
@@ -224,6 +211,32 @@ class WeightBarsWidget(QWidget):
         layout.addWidget(self._last_shot_section)
 
         layout.addStretch()
+
+        self._section_labels = [corner_label, foot_label, shot_header]
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self._header_label.setStyleSheet(
+            f"font-size: 13px; font-weight: bold; color: {t['text_secondary']};"
+        )
+        self._close_btn.setStyleSheet(
+            f"QPushButton {{ background: transparent; color: {t['text_muted']}; border: none;"
+            f" font-size: 14px; }}"
+            f"QPushButton:hover {{ color: {t['text']}; }}"
+        )
+        self._total_label.setStyleSheet(
+            f"font-size: 18px; font-weight: bold; color: {t['text']};"
+        )
+        self._compression_label.setStyleSheet(
+            f"font-size: 14px; color: {t['text_secondary']};"
+        )
+        self._angle_label.setStyleSheet(
+            f"font-size: 14px; color: {t['text_secondary']};"
+        )
+        for lbl in self._section_labels:
+            lbl.setStyleSheet(f"color: {t['text_muted']}; font-size: 12px;")
 
     def update_data(self, sample: CoPSample) -> None:
         """Update all readouts from a single CoPSample."""

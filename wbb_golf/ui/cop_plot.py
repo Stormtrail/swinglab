@@ -7,6 +7,7 @@ from PyQt5.QtCore import Qt
 from ..board.base import BOARD_WIDTH, BOARD_LENGTH
 from ..processing.cop import CoPSample
 from ..processing.swing import SwingPhase
+from . import theme
 
 
 # Phase → RGBA color
@@ -31,8 +32,6 @@ class CoPPlotWidget(pg.PlotWidget):
         super().__init__(parent)
 
         self.setAspectLocked(True)
-        self.setBackground("k")
-        self.setTitle("Pressure Trace", color="w")
         self.setLabel("bottom", "Left-Right", units="mm")
         self.setLabel("left", "Back-Front", units="mm")
 
@@ -43,23 +42,27 @@ class CoPPlotWidget(pg.PlotWidget):
         self.setYRange(-hl - margin, hl + margin)
 
         # Board outline
-        board_rect = pg.PlotDataItem(
+        self._board_rect = pg.PlotDataItem(
             [-hw, hw, hw, -hw, -hw],
             [-hl, -hl, hl, hl, -hl],
             pen=pg.mkPen("w", width=2),
         )
-        self.addItem(board_rect)
+        self.addItem(self._board_rect)
 
         # Crosshairs at center
-        self.addItem(pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen("w", width=0.5, style=Qt.DashLine)))
-        self.addItem(pg.InfiniteLine(pos=0, angle=90, pen=pg.mkPen("w", width=0.5, style=Qt.DashLine)))
+        self._hline = pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen("w", width=0.5, style=Qt.DashLine))
+        self._vline = pg.InfiniteLine(pos=0, angle=90, pen=pg.mkPen("w", width=0.5, style=Qt.DashLine))
+        self.addItem(self._hline)
+        self.addItem(self._vline)
 
         # Corner labels
+        self._corner_labels = []
         for label, x, y in [("TL", -hw + 20, hl - 15), ("TR", hw - 35, hl - 15),
                              ("BL", -hw + 20, -hl + 5), ("BR", hw - 35, -hl + 5)]:
             text = pg.TextItem(label, color="gray")
             text.setPos(x, y)
             self.addItem(text)
+            self._corner_labels.append(text)
 
         # CoP trail (phase-colored dots)
         self._trail = pg.ScatterPlotItem(size=4, pen=None)
@@ -75,6 +78,9 @@ class CoPPlotWidget(pg.PlotWidget):
         self._ys: list[float] = []
         self._ts: list[float] = []
         self._phases: list[SwingPhase] = []
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     def update(self, sample: CoPSample, phase: SwingPhase) -> None:
         """Add a new CoP sample with its phase and refresh the display."""
@@ -123,3 +129,14 @@ class CoPPlotWidget(pg.PlotWidget):
         self._phases.clear()
         self._trail.clear()
         self._dot.clear()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setBackground(t["plot_bg"])
+        self.setTitle("Pressure Trace", color=t["plot_fg"])
+        fg_pen = pg.mkPen(t["plot_fg"], width=2)
+        grid_pen = pg.mkPen(t["plot_fg"], width=0.5, style=Qt.DashLine)
+        self._board_rect.setPen(fg_pen)
+        self._hline.setPen(grid_pen)
+        self._vline.setPen(grid_pen)
+        self._dot.setPen(pg.mkPen(t["plot_fg"], width=2))

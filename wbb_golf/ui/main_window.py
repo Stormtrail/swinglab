@@ -23,6 +23,7 @@ from .weight_bars import WeightBarsWidget
 from .controls import ControlsWidget
 from .playback import PlaybackController
 from .review_controller import ReviewController
+from . import theme
 
 # Optional camera dependencies
 _CAMERA_AVAILABLE = False
@@ -42,9 +43,12 @@ try:
     from ..launch_monitor.connection import NovaConnectionThread
     from ..launch_monitor.data_types import NovaShot
     from ..launch_monitor.shot_recorder import ShotRecorder
+    from ..launch_monitor.udp_trigger import NovaUDPTriggerThread
     _NOVA_AVAILABLE = True
 except ImportError:
     pass
+
+from ..recording.cop_preroll import CoPPreRollBuffer
 
 
 class MainWindow(QMainWindow):
@@ -57,16 +61,6 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Shanktuary Swing Lab")
         self.setMinimumSize(900, 600)
-        self.setStyleSheet(
-            "QMainWindow { background: #1a1a2e; color: white; }"
-            "QPushButton {"
-            "  background: #3a3a5c; color: white; border: none;"
-            "  padding: 5px 10px; border-radius: 4px;"
-            "}"
-            "QPushButton:hover { background: #4a4a6c; }"
-            "QPushButton:checked { background: #4a4a6c; }"
-            "QLabel { color: white; }"
-        )
 
         self._backend = backend
         self._cop_calc = CoPCalculator()
@@ -86,6 +80,13 @@ class MainWindow(QMainWindow):
         self._last_nova_values: dict = {}
         self._last_pose_values: dict = {}
         self._review_ctrl: ReviewController | None = None
+
+        # Auto-trigger state
+        self._udp_trigger: NovaUDPTriggerThread | None = None if _NOVA_AVAILABLE else None
+        self._cop_preroll: CoPPreRollBuffer | None = None
+        self._auto_capture_timer: QTimer | None = None
+        self._auto_capture_active: bool = False
+        self._nova_connected: bool = False
 
         # --- Widgets ---
         central = QWidget()
@@ -108,9 +109,6 @@ class MainWindow(QMainWindow):
         self._weight_bars = WeightBarsWidget()
         self._details_drawer = QWidget()
         self._details_drawer.setFixedWidth(280)
-        self._details_drawer.setStyleSheet(
-            "background: #252540; border: 1px solid #3a3a5c; border-radius: 6px;"
-        )
         drawer_layout = QVBoxLayout(self._details_drawer)
         drawer_layout.setContentsMargins(0, 0, 0, 0)
         drawer_layout.addWidget(self._weight_bars)
@@ -127,18 +125,25 @@ class MainWindow(QMainWindow):
         # --- Signals ---
         self._controls.pair_clicked.connect(self._on_pair)
         self._controls.connect_clicked.connect(self._on_connect)
-        self._controls.simulate_clicked.connect(self._on_simulate)
         self._controls.record_clicked.connect(self._on_record)
-        self._controls.stop_clicked.connect(self._on_stop_record)
         self._controls.playback_clicked.connect(self._on_playback)
         self._controls.calibrate_clicked.connect(self._on_calibrate)
         self._controls.camera_clicked.connect(self._on_camera_toggle)
         self._controls.nova_clicked.connect(self._on_nova_toggle)
         self._controls.details_clicked.connect(self._on_details_toggle)
 
+        # Recording view signals (forwarded through DashboardContainer)
+        self._viz_tabs.start_recording_requested.connect(self._on_start_recording)
+        self._viz_tabs.stop_recording_requested.connect(self._on_stop_record)
+        self._viz_tabs.exit_setup_requested.connect(self._on_exit_setup)
+
         # --- Timer ---
         self._timer = QTimer()
         self._timer.timeout.connect(self._tick)
+
+        # --- Theme ---
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
         # Auto-start if backend provided
         if self._backend:
@@ -147,6 +152,23 @@ class MainWindow(QMainWindow):
         # Auto-start playback if file provided
         if playback_file:
             self._start_playback(playback_file)
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"QMainWindow {{ background: {t['window_bg']}; color: {t['text']}; }}"
+            f"QPushButton {{"
+            f"  background: {t['button_bg']}; color: {t['text']}; border: none;"
+            f"  padding: 5px 10px; border-radius: 4px;"
+            f"}}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+            f"QPushButton:checked {{ background: {t['button_active']}; }}"
+            f"QLabel {{ color: {t['text']}; }}"
+        )
+        self._details_drawer.setStyleSheet(
+            f"background: {t['panel_bg']}; border: 1px solid {t['border']};"
+            f" border-radius: 6px;"
+        )
 
     def _start_backend(self, backend: BoardBackend) -> None:
         if self._playback:
@@ -192,31 +214,53 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self._controls.set_status(f"Error: {e}", "#cc3333")
 
-    def _on_simulate(self) -> None:
-        self._start_backend(SimulatorBackend())
-
     def _on_record(self) -> None:
-        if self._recorder is None:
-            self._recorder = SwingRecorder()
-            self._recorder.start()
-            self._controls.set_status("Recording...", "#cc3333")
-            # Enter recording mode layout
-            rv = self._viz_tabs.enter_recording_mode()
-            rv.exit_review_requested.connect(self._exit_review)
-            # Start frame buffering for review
-            self._viz_tabs.start_frame_buffering()
-            self._viz_tabs.set_recording_indicator(True)
-            # Start video recording for all active cameras
-            if self._camera_mgr and _CAMERA_AVAILABLE:
-                tag = self._recorder.timestamp_tag
-                if tag:
-                    for cam_id, slot in self._camera_mgr.slots.items():
-                        if slot.thread is not None:
-                            fps = self._camera_mgr.get_fps(cam_id)
-                            rec = VideoRecorder(get_data_dir(), fps=fps)
-                            suffix = f"_{cam_id}" if len(self._camera_mgr.slots) > 1 else ""
-                            rec.start(tag + suffix)
-                            self._video_recorders[cam_id] = rec
+        """Enter recording studio (setup/preview) — does NOT start recording."""
+        if self._viz_tabs.is_recording_mode:
+            return  # Already in recording mode
+        rv = self._viz_tabs.enter_recording_mode()
+        rv.exit_review_requested.connect(self._exit_review)
+        self._controls.set_recording(True)
+        self._controls.set_status("Recording studio — preview", "#cccc00")
+        # Start pre-roll buffering for auto-trigger
+        self._start_preroll()
+        # Show AUTO ARMED if Nova is connected
+        if self._nova_connected:
+            rv.set_auto_armed(True)
+
+    def _on_start_recording(self) -> None:
+        """User clicked Start Recording inside the recording view."""
+        if self._recorder is not None:
+            return  # Already recording
+        self._recorder = SwingRecorder()
+        self._recorder.start()
+        self._controls.set_status("Recording...", "#cc3333")
+        # Update the recording view button state
+        rv = self._viz_tabs.recording_view
+        if rv is not None:
+            rv.set_recording_state(True)
+        # Start frame buffering for review
+        self._viz_tabs.start_frame_buffering()
+        # Start video recording for all active cameras
+        if self._camera_mgr and _CAMERA_AVAILABLE:
+            tag = self._recorder.timestamp_tag
+            if tag:
+                for cam_id, slot in self._camera_mgr.slots.items():
+                    if slot.thread is not None:
+                        fps = self._camera_mgr.get_fps(cam_id)
+                        rec = VideoRecorder(get_data_dir(), fps=fps)
+                        suffix = f"_{cam_id}" if len(self._camera_mgr.slots) > 1 else ""
+                        rec.start(tag + suffix)
+                        self._video_recorders[cam_id] = rec
+
+    def _on_exit_setup(self) -> None:
+        """User clicked Exit in recording studio without recording."""
+        if self._recorder is not None:
+            return  # Don't exit while recording is active
+        self._stop_preroll()
+        self._viz_tabs.exit_recording_mode()
+        self._controls.set_recording(False)
+        self._controls.set_status("Live", "#00cc66")
 
     def _on_stop_record(self) -> None:
         if self._recorder:
@@ -232,8 +276,12 @@ class MainWindow(QMainWindow):
                 shots_path = self._shot_recorder.stop()
                 self._shot_recorder = None
 
+            # Update recording view button state
+            rv = self._viz_tabs.recording_view
+            if rv is not None:
+                rv.set_recording_state(False)
+
             # Stop frame buffering and enter review within recording mode
-            self._viz_tabs.set_recording_indicator(False)
             buffers = self._viz_tabs.stop_frame_buffering()
             has_frames = any(len(b) > 0 for b in buffers.values())
             if has_frames:
@@ -353,6 +401,8 @@ class MainWindow(QMainWindow):
                     torque_result = self._torque_calc.update(s)
                     if self._recorder:
                         self._recorder.write(s, torque=torque_result)
+                    elif self._cop_preroll is not None:
+                        self._cop_preroll.push(s, torque=torque_result)
 
         if sample is None:
             return
@@ -606,14 +656,14 @@ class MainWindow(QMainWindow):
         ctrl.position_changed.connect(self._on_review_position)
         ctrl.playback_finished.connect(self._on_review_finished)
 
-        # Wire transport bar — recording view takes priority over dual view
+        # Wire transport bar — recording view takes priority over camera panel
         rv = self._viz_tabs.recording_view
-        dv = self._viz_tabs.dual_view
+        cp = self._viz_tabs.camera_panel
         tb = None
         if rv is not None:
             tb = rv.transport
-        elif dv is not None:
-            tb = dv.transport
+        else:
+            tb = cp.transport
         if tb is not None:
             tb.play_pause_clicked.connect(ctrl.toggle_play_pause)
             tb.step_forward_clicked.connect(ctrl.step_forward)
@@ -630,8 +680,8 @@ class MainWindow(QMainWindow):
     def _on_review_position(self, current: int, total: int) -> None:
         """Update transport bar position."""
         rv = self._viz_tabs.recording_view
-        dv = self._viz_tabs.dual_view
-        tb = rv.transport if rv is not None else (dv.transport if dv is not None else None)
+        cp = self._viz_tabs.camera_panel
+        tb = rv.transport if rv is not None else cp.transport
         if tb is not None:
             fps = self._review_ctrl.fps if self._review_ctrl else 30.0
             tb.set_position(current, total, fps)
@@ -642,21 +692,29 @@ class MainWindow(QMainWindow):
     def _on_review_finished(self) -> None:
         """Playback reached end."""
         rv = self._viz_tabs.recording_view
-        dv = self._viz_tabs.dual_view
-        tb = rv.transport if rv is not None else (dv.transport if dv is not None else None)
+        cp = self._viz_tabs.camera_panel
+        tb = rv.transport if rv is not None else cp.transport
         if tb is not None:
             tb.set_playing(False)
 
     def _exit_review(self) -> None:
-        """Leave review mode and restore live camera view."""
+        """Leave review mode. If in recording studio, stay and re-arm for next shot."""
         if self._review_ctrl is not None:
             self._review_ctrl.release()
             self._review_ctrl = None
         self._viz_tabs.exit_review()
-        if self._viz_tabs.is_recording_mode:
-            self._viz_tabs.exit_recording_mode()
-        self._controls.set_recording(False)
         self._controls.set_review_mode(False)
+
+        if self._viz_tabs.is_recording_mode:
+            # Stay in the studio — re-arm pre-roll for the next shot
+            self._start_preroll()
+            rv = self._viz_tabs.recording_view
+            if rv is not None and self._nova_connected:
+                rv.set_auto_armed(True)
+            self._controls.set_status("Recording studio — preview", "#cccc00")
+            return
+
+        self._controls.set_recording(False)
         self._controls.set_status("Live", "#00cc66")
 
     # ---- Keyboard shortcuts ----
@@ -671,8 +729,8 @@ class MainWindow(QMainWindow):
             if key == Qt.Key_Space:
                 self._review_ctrl.toggle_play_pause()
                 rv = self._viz_tabs.recording_view
-                dv = self._viz_tabs.dual_view
-                tb = rv.transport if rv is not None else (dv.transport if dv is not None else None)
+                cp = self._viz_tabs.camera_panel
+                tb = rv.transport if rv is not None else cp.transport
                 if tb is not None:
                     tb.set_playing(self._review_ctrl.is_playing)
                 return
@@ -708,12 +766,21 @@ class MainWindow(QMainWindow):
         self._nova_thread.error.connect(self._on_nova_error)
         self._nova_thread.status_message.connect(self._on_nova_status)
         self._nova_thread.start()
+        # Start UDP trigger listener
+        self._udp_trigger = NovaUDPTriggerThread()
+        self._udp_trigger.trigger_received.connect(self._on_udp_trigger)
+        self._udp_trigger.error.connect(self._on_udp_trigger_error)
+        self._udp_trigger.start()
         self._controls.set_status("Nova starting...", "#cccc00")
 
     def _stop_nova(self) -> None:
+        if self._udp_trigger is not None:
+            self._udp_trigger.stop()
+            self._udp_trigger = None
         if self._nova_thread is not None:
             self._nova_thread.stop()
             self._nova_thread = None
+        self._nova_connected = False
         self._viz_tabs.set_nova_connection(False, "Launch monitor inactive")
         self._controls.set_status("Nova stopped", "gray")
 
@@ -752,10 +819,15 @@ class MainWindow(QMainWindow):
             self._shot_recorder.write(shot)
 
     def _on_nova_connection(self, connected: bool) -> None:
+        self._nova_connected = connected
         text = "Nova connected" if connected else "Nova disconnected"
         self._viz_tabs.set_nova_connection(connected, text)
         if connected:
             self._controls.set_status("Nova connected", "#00cc66")
+        # Update auto-armed indicator in recording studio
+        rv = self._viz_tabs.recording_view
+        if rv is not None and not self._auto_capture_active:
+            rv.set_auto_armed(connected and self._recorder is None)
 
     def _on_nova_error(self, msg: str) -> None:
         self._controls.set_status(f"Nova: {msg}", "#cc3333")
@@ -765,6 +837,90 @@ class MainWindow(QMainWindow):
     def _on_nova_status(self, msg: str) -> None:
         self._controls.set_status(msg, "#cccc00")
         self._viz_tabs.set_nova_connection(False, msg)
+
+    def _on_udp_trigger_error(self, msg: str) -> None:
+        self._controls.set_status(f"UDP trigger: {msg}", "#cc3333")
+
+    # ---- Auto-trigger (Nova UDP) ----
+
+    def _start_preroll(self) -> None:
+        """Start both CoP and camera pre-roll buffers."""
+        self._cop_preroll = CoPPreRollBuffer()
+        self._viz_tabs.start_preroll_buffering()
+
+    def _stop_preroll(self) -> None:
+        """Stop and discard all pre-roll buffers."""
+        self._cop_preroll = None
+        self._viz_tabs.stop_preroll_buffering()
+
+    def _on_udp_trigger(self) -> None:
+        """Handle UDP trigger from Nova — auto-capture a swing."""
+        # Guard: skip if not in recording studio, already recording, in review,
+        # or auto-capture already in progress
+        if not self._viz_tabs.is_recording_mode:
+            return
+        if self._recorder is not None:
+            return
+        if self._review_ctrl is not None:
+            return
+        if self._auto_capture_active:
+            return
+
+        self._auto_capture_active = True
+
+        # 1. Snapshot and flush CoP pre-roll
+        cop_preroll = self._cop_preroll.flush() if self._cop_preroll else []
+
+        # 2. Snapshot camera frame pre-roll
+        frame_preroll = self._viz_tabs.snapshot_preroll()
+
+        # 3. Create SwingRecorder and write pre-roll CoP data
+        self._recorder = SwingRecorder()
+        self._recorder.start()
+        for bs in cop_preroll:
+            self._recorder.write(bs.sample, compression=bs.compression,
+                                 torque=bs.torque)
+
+        # 4. Start frame buffering and inject pre-roll frames
+        self._viz_tabs.start_frame_buffering()
+        self._viz_tabs.inject_preroll_into_buffers(frame_preroll)
+
+        # 5. Start video recording for all active cameras, write pre-roll frames
+        if self._camera_mgr and _CAMERA_AVAILABLE:
+            tag = self._recorder.timestamp_tag
+            if tag:
+                for cam_id, slot in self._camera_mgr.slots.items():
+                    if slot.thread is not None:
+                        fps = self._camera_mgr.get_fps(cam_id)
+                        rec = VideoRecorder(get_data_dir(), fps=fps)
+                        suffix = f"_{cam_id}" if len(self._camera_mgr.slots) > 1 else ""
+                        rec.start(tag + suffix)
+                        # Write pre-roll frames to video
+                        for f in frame_preroll.get(cam_id, []):
+                            rec.write(f.image)
+                        self._video_recorders[cam_id] = rec
+
+        # 6. Update UI
+        rv = self._viz_tabs.recording_view
+        if rv is not None:
+            rv.set_recording_state(True)
+            rv.set_auto_capture_state(True)
+        self._controls.set_status("Auto-capture...", "#ff9933")
+
+        # 7. Start 1500 ms single-shot timer to auto-stop
+        self._auto_capture_timer = QTimer(self)
+        self._auto_capture_timer.setSingleShot(True)
+        self._auto_capture_timer.timeout.connect(self._on_auto_capture_complete)
+        self._auto_capture_timer.start(1500)
+
+    def _on_auto_capture_complete(self) -> None:
+        """Auto-capture timer fired — stop recording and enter review."""
+        self._auto_capture_active = False
+        self._auto_capture_timer = None
+        rv = self._viz_tabs.recording_view
+        if rv is not None:
+            rv.set_auto_capture_state(False)
+        self._on_stop_record()
 
     def _show_playback_video_frame(self) -> None:
         """Read and display the next frame from the companion video."""
@@ -776,6 +932,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._timer.stop()
+        # Save dock layout (only when not in recording mode, since docks are hidden)
+        if not self._viz_tabs.is_recording_mode:
+            self._viz_tabs.save_layout()
         if self._review_ctrl is not None:
             self._review_ctrl.release()
             self._review_ctrl = None
@@ -790,6 +949,9 @@ class MainWindow(QMainWindow):
         if self._video_reader is not None:
             self._video_reader.release()
             self._video_reader = None
+        if self._udp_trigger is not None:
+            self._udp_trigger.stop()
+            self._udp_trigger = None
         if self._nova_thread is not None:
             self._nova_thread.stop()
             self._nova_thread = None

@@ -11,6 +11,7 @@ from .camera_tab import CameraTabWidget
 from .overlay_sidebar import OverlaySidebar
 from .transport_bar import TransportBar
 from .recording_indicator import RecordingIndicator
+from . import theme
 
 
 class DualCameraView(QWidget):
@@ -37,10 +38,6 @@ class DualCameraView(QWidget):
 
         self._splitter = QSplitter(Qt.Horizontal)
         self._splitter.setHandleWidth(3)
-        self._splitter.setStyleSheet(
-            "QSplitter::handle { background: #333; }"
-            "QSplitter::handle:hover { background: #555; }"
-        )
         body.addWidget(self._splitter, stretch=1)
 
         root.addLayout(body, stretch=1)
@@ -58,6 +55,10 @@ class DualCameraView(QWidget):
         self._sidebar.skeleton_toggled.connect(self._on_skeleton_toggled)
         self._sidebar.com_toggled.connect(self._on_com_toggled)
         self._sidebar.angles_toggled.connect(self._on_angles_toggled)
+        self._sidebar.trail_toggled.connect(self._on_trail_toggled)
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     # -- camera management ----------------------------------------------------
 
@@ -116,6 +117,17 @@ class DualCameraView(QWidget):
     def _on_angles_toggled(self, visible: bool) -> None:
         for cam in self._cameras.values():
             cam.set_angles_visible(visible)
+
+    def _on_trail_toggled(self, visible: bool) -> None:
+        for cam in self._cameras.values():
+            cam.set_trail_visible(visible)
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self._splitter.setStyleSheet(
+            f"QSplitter::handle {{ background: {t['splitter']}; }}"
+            f"QSplitter::handle:hover {{ background: {t['splitter_hover']}; }}"
+        )
 
     # -- layout override for floating indicator --------------------------------
 

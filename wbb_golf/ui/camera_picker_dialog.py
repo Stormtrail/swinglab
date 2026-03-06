@@ -8,6 +8,8 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt
 
+from . import theme
+
 
 class CameraPickerDialog(QDialog):
     """Dialog that enumerates cameras and lets the user pick one."""
@@ -16,26 +18,6 @@ class CameraPickerDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Select Camera")
         self.setMinimumSize(400, 300)
-        self.setStyleSheet(
-            "QDialog { background: #1a1a2e; color: white; }"
-            "QLabel { color: white; }"
-            "QListWidget {"
-            "  background: #252540; color: white;"
-            "  border: 1px solid #3a3a5c; border-radius: 4px;"
-            "  font-size: 13px;"
-            "}"
-            "QListWidget::item { padding: 8px; }"
-            "QListWidget::item:selected {"
-            "  background: #3a3a5c; color: white;"
-            "}"
-            "QListWidget::item:hover { background: #2a2a4e; }"
-            "QPushButton {"
-            "  background: #3a3a5c; color: white; border: none;"
-            "  padding: 8px 16px; border-radius: 4px;"
-            "}"
-            "QPushButton:hover { background: #4a4a6c; }"
-            "QPushButton:disabled { background: #2a2a3c; color: #666; }"
-        )
 
         self._exclude = exclude_indices or set()
         self._selected_index: int | None = None
@@ -43,9 +25,8 @@ class CameraPickerDialog(QDialog):
         layout = QVBoxLayout(self)
 
         # Header
-        header = QLabel("Available Cameras")
-        header.setStyleSheet("font-size: 14px; font-weight: bold; padding: 4px;")
-        layout.addWidget(header)
+        self._header = QLabel("Available Cameras")
+        layout.addWidget(self._header)
 
         # Camera list
         self._list = QListWidget()
@@ -55,7 +36,6 @@ class CameraPickerDialog(QDialog):
 
         # Status
         self._status = QLabel("Scanning for cameras...")
-        self._status.setStyleSheet("color: #888; font-size: 11px; padding: 2px;")
         layout.addWidget(self._status)
 
         # Buttons
@@ -69,9 +49,6 @@ class CameraPickerDialog(QDialog):
 
         self._ok_btn = QPushButton("Open Camera")
         self._ok_btn.setEnabled(False)
-        self._ok_btn.setStyleSheet(
-            "background: #2266aa; font-weight: bold; padding: 8px 20px;"
-        )
         self._ok_btn.clicked.connect(self.accept)
         btn_layout.addWidget(self._ok_btn)
 
@@ -81,8 +58,41 @@ class CameraPickerDialog(QDialog):
 
         layout.addLayout(btn_layout)
 
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
+
         # Scan on open
         self._scan()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"QDialog {{ background: {t['dialog_bg']}; color: {t['text']}; }}"
+            f"QLabel {{ color: {t['text']}; }}"
+            f"QListWidget {{"
+            f"  background: {t['panel_bg']}; color: {t['text']};"
+            f"  border: 1px solid {t['border']}; border-radius: 4px;"
+            f"  font-size: 13px;"
+            f"}}"
+            f"QListWidget::item {{ padding: 8px; }}"
+            f"QListWidget::item:selected {{"
+            f"  background: {t['button_bg']}; color: {t['text']};"
+            f"}}"
+            f"QListWidget::item:hover {{ background: {t['surface']}; }}"
+            f"QPushButton {{"
+            f"  background: {t['button_bg']}; color: {t['text']}; border: none;"
+            f"  padding: 8px 16px; border-radius: 4px;"
+            f"}}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+            f"QPushButton:disabled {{ background: {t['surface']}; color: {t['text_muted']}; }}"
+        )
+        self._header.setStyleSheet(
+            f"font-size: 14px; font-weight: bold; padding: 4px; color: {t['text']};"
+        )
+        self._status.setStyleSheet(f"color: {t['text_muted']}; font-size: 11px; padding: 2px;")
+        self._ok_btn.setStyleSheet(
+            f"background: #2266aa; color: white; font-weight: bold; padding: 8px 20px;"
+        )
 
     def _scan(self) -> None:
         """Enumerate cameras and populate the list."""

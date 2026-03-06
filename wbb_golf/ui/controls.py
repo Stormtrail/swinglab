@@ -1,7 +1,9 @@
-"""Control panel with Connect, Record, Simulate, and Playback buttons."""
+"""Control panel with Connect, Record, and Playback buttons."""
 
 from PyQt5.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel
-from PyQt5.QtCore import pyqtSignal
+from PyQt5.QtCore import pyqtSignal, Qt
+
+from . import theme
 
 
 class ControlsWidget(QWidget):
@@ -9,9 +11,7 @@ class ControlsWidget(QWidget):
 
     pair_clicked = pyqtSignal()
     connect_clicked = pyqtSignal()
-    simulate_clicked = pyqtSignal()
     record_clicked = pyqtSignal()
-    stop_clicked = pyqtSignal()
     playback_clicked = pyqtSignal()
     calibrate_clicked = pyqtSignal()
     camera_clicked = pyqtSignal(bool)
@@ -24,12 +24,8 @@ class ControlsWidget(QWidget):
         layout.setContentsMargins(4, 4, 4, 4)
 
         # Brand label
-        brand = QLabel("Shanktuary Swing Lab")
-        brand.setStyleSheet(
-            "font-size: 13px; font-weight: bold; color: white;"
-            " padding-right: 10px;"
-        )
-        layout.addWidget(brand)
+        self._brand = QLabel("Shanktuary Swing Lab")
+        layout.addWidget(self._brand)
 
         self._pair_btn = QPushButton("Pair Board")
         self._pair_btn.clicked.connect(self.pair_clicked.emit)
@@ -39,16 +35,11 @@ class ControlsWidget(QWidget):
         self._connect_btn.clicked.connect(self.connect_clicked.emit)
         layout.addWidget(self._connect_btn)
 
-        self._simulate_btn = QPushButton("Simulate")
-        self._simulate_btn.clicked.connect(self.simulate_clicked.emit)
-        layout.addWidget(self._simulate_btn)
-
-        self._record_btn = QPushButton("Recording")
-        self._record_btn.setCheckable(True)
-        self._record_btn.clicked.connect(self._on_record_toggle)
+        self._record_btn = QPushButton("Recording Studio")
+        self._record_btn.clicked.connect(self.record_clicked.emit)
         layout.addWidget(self._record_btn)
 
-        self._playback_btn = QPushButton("Playback...")
+        self._playback_btn = QPushButton("Swing Replay...")
         self._playback_btn.clicked.connect(self.playback_clicked.emit)
         layout.addWidget(self._playback_btn)
 
@@ -71,19 +62,19 @@ class ControlsWidget(QWidget):
         self._details_btn.clicked.connect(self._on_details_toggle)
         layout.addWidget(self._details_btn)
 
+        self._theme_btn = QPushButton()
+        self._theme_btn.setFixedSize(28, 28)
+        self._theme_btn.setCursor(Qt.PointingHandCursor)
+        self._theme_btn.setToolTip("Toggle light/dark mode")
+        self._theme_btn.clicked.connect(theme.toggle)
+        layout.addWidget(self._theme_btn)
+
         self._status = QLabel("Disconnected")
         self._status.setStyleSheet("color: gray; padding-left: 10px;")
         layout.addWidget(self._status, stretch=1)
 
-    def _on_record_toggle(self, checked: bool) -> None:
-        if checked:
-            self._record_btn.setText("Stop Recording")
-            self._record_btn.setStyleSheet("background: #cc3333;")
-            self.record_clicked.emit()
-        else:
-            self._record_btn.setText("Recording")
-            self._record_btn.setStyleSheet("")
-            self.stop_clicked.emit()
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     def set_status(self, text: str, color: str = "gray") -> None:
         self._status.setText(text)
@@ -118,16 +109,26 @@ class ControlsWidget(QWidget):
         self.details_clicked.emit(checked)
 
     def set_recording(self, active: bool) -> None:
-        self._record_btn.setChecked(active)
-        if active:
-            self._record_btn.setText("Stop Recording")
-            self._record_btn.setStyleSheet("background: #cc3333;")
-        else:
-            self._record_btn.setText("Recording")
-            self._record_btn.setStyleSheet("")
+        """Disable the Recording button while in recording mode."""
+        self._record_btn.setEnabled(not active)
 
     def set_review_mode(self, active: bool) -> None:
         """Disable record/playback buttons while in review mode."""
         self._record_btn.setEnabled(not active)
         self._playback_btn.setEnabled(not active)
-        self._playback_btn.setText("In Review..." if active else "Playback...")
+        self._playback_btn.setText("In Review..." if active else "Swing Replay...")
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        is_dark = theme.current_mode() == theme.ThemeMode.DARK
+        self._brand.setStyleSheet(
+            f"font-size: 13px; font-weight: bold; color: {t['text']};"
+            f" padding-right: 10px;"
+        )
+        icon = "\u263e" if is_dark else "\u2600"  # moon / sun
+        self._theme_btn.setText(icon)
+        self._theme_btn.setStyleSheet(
+            f"QPushButton {{ background: {t['button_bg']}; color: {t['text']};"
+            f" border: none; border-radius: 14px; font-size: 16px; }}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+        )

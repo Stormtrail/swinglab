@@ -5,6 +5,8 @@ from __future__ import annotations
 from PyQt5.QtWidgets import QWidget, QVBoxLayout, QPushButton, QLabel
 from PyQt5.QtCore import Qt, pyqtSignal
 
+from . import theme
+
 
 class _ToggleButton(QPushButton):
     """Checkable button that shows 'O' when active and '-' when hidden."""
@@ -20,23 +22,24 @@ class _ToggleButton(QPushButton):
         self.toggled.connect(lambda _: self._update_style())
 
     def _update_style(self) -> None:
+        t = theme.current_theme()
         icon = "O" if self.isChecked() else "-"
         self.setText(f"{icon}  {self._label}")
         if self.isChecked():
             self.setStyleSheet(
-                "QPushButton {"
-                "  text-align: left; padding: 2px 4px; font-size: 10px;"
-                "  background: #3a3a5c; color: white; border: none; border-radius: 3px;"
-                "}"
-                "QPushButton:hover { background: #4a4a6c; }"
+                f"QPushButton {{"
+                f"  text-align: left; padding: 2px 4px; font-size: 10px;"
+                f"  background: {t['button_bg']}; color: {t['text']}; border: none; border-radius: 3px;"
+                f"}}"
+                f"QPushButton:hover {{ background: {t['button_hover']}; }}"
             )
         else:
             self.setStyleSheet(
-                "QPushButton {"
-                "  text-align: left; padding: 2px 4px; font-size: 10px;"
-                "  background: transparent; color: #666; border: none; border-radius: 3px;"
-                "}"
-                "QPushButton:hover { background: #2a2a4a; }"
+                f"QPushButton {{"
+                f"  text-align: left; padding: 2px 4px; font-size: 10px;"
+                f"  background: transparent; color: {t['text_muted']}; border: none; border-radius: 3px;"
+                f"}}"
+                f"QPushButton:hover {{ background: {t['surface']}; }}"
             )
 
 
@@ -46,27 +49,19 @@ class OverlaySidebar(QWidget):
     skeleton_toggled = pyqtSignal(bool)
     com_toggled = pyqtSignal(bool)
     angles_toggled = pyqtSignal(bool)
+    trail_toggled = pyqtSignal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFixedWidth(90)
-        self.setStyleSheet(
-            "OverlaySidebar {"
-            "  background: #1e1e3a;"
-            "  border-right: 1px solid #3a3a5c;"
-            "}"
-        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 6, 4, 6)
         layout.setSpacing(4)
 
-        header = QLabel("Layers")
-        header.setStyleSheet(
-            "font-size: 10px; color: #888; border: none; background: transparent;"
-        )
-        header.setAlignment(Qt.AlignCenter)
-        layout.addWidget(header)
+        self._header = QLabel("Layers")
+        self._header.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self._header)
 
         self._skeleton_btn = _ToggleButton("Skeleton")
         self._skeleton_btn.toggled.connect(self.skeleton_toggled)
@@ -80,4 +75,28 @@ class OverlaySidebar(QWidget):
         self._angles_btn.toggled.connect(self.angles_toggled)
         layout.addWidget(self._angles_btn)
 
+        self._trail_btn = _ToggleButton("Trail")
+        self._trail_btn.setChecked(False)
+        self._trail_btn.toggled.connect(self.trail_toggled)
+        layout.addWidget(self._trail_btn)
+
         layout.addStretch()
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"OverlaySidebar {{"
+            f"  background: {t['sidebar_bg']};"
+            f"  border-right: 1px solid {t['border']};"
+            f"}}"
+        )
+        self._header.setStyleSheet(
+            f"font-size: 10px; color: {t['text_muted']}; border: none; background: transparent;"
+        )
+        self._skeleton_btn._update_style()
+        self._com_btn._update_style()
+        self._angles_btn._update_style()
+        self._trail_btn._update_style()

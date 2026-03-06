@@ -8,6 +8,7 @@ from PyQt5.QtCore import Qt
 
 from ..board.base import BOARD_WIDTH, BOARD_LENGTH
 from ..processing.cop import CoPSample
+from . import theme
 
 
 # Simple foot outline points (normalized 0-1, will be scaled)
@@ -56,8 +57,6 @@ class PressureLineWidget(pg.PlotWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setBackground("#2a2a3a")
-        self.setTitle("Line of Pressure", color="w")
         self.setAspectLocked(True)
         self.hideAxis("bottom")
         self.hideAxis("left")
@@ -128,6 +127,9 @@ class PressureLineWidget(pg.PlotWidget):
         self._left_cx = left_cx
         self._right_cx = right_cx
 
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
+
     def update(self, sample: CoPSample) -> None:
         if not self.isVisible():
             return
@@ -171,3 +173,8 @@ class PressureLineWidget(pg.PlotWidget):
         self._angle_text.setText("")
         self._left_pct_text.setText("")
         self._right_pct_text.setText("")
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setBackground(t["surface"])
+        self.setTitle("Line of Pressure", color=t["plot_fg"])

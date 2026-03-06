@@ -6,6 +6,7 @@ from PyQt5.QtCore import Qt
 
 from ..board.base import BOARD_WIDTH, BOARD_LENGTH
 from ..processing.cop import CoPSample
+from . import theme
 
 
 class HeatMapWidget(pg.PlotWidget):
@@ -20,8 +21,6 @@ class HeatMapWidget(pg.PlotWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setBackground("k")
-        self.setTitle("Pressure Heat Map", color="w")
         self.setLabel("bottom", "Left-Right", units="mm")
         self.setLabel("left", "Back-Front", units="mm")
         self.setAspectLocked(True)
@@ -56,12 +55,12 @@ class HeatMapWidget(pg.PlotWidget):
         self._image.setLevels([0, 1])
 
         # Board outline
-        board_rect = pg.PlotDataItem(
+        self._board_rect = pg.PlotDataItem(
             [-hw, hw, hw, -hw, -hw],
             [-hl, -hl, hl, hl, -hl],
             pen=pg.mkPen("w", width=2),
         )
-        self.addItem(board_rect)
+        self.addItem(self._board_rect)
 
         # Corner labels
         for label, x, y in [("TL", -hw + 20, hl - 15), ("TR", hw - 35, hl - 15),
@@ -75,6 +74,9 @@ class HeatMapWidget(pg.PlotWidget):
             size=12, pen=pg.mkPen("w", width=2), brush=pg.mkBrush(0, 255, 100, 200)
         )
         self.addItem(self._dot)
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     @staticmethod
     def _make_inferno_lut() -> np.ndarray:
@@ -117,3 +119,10 @@ class HeatMapWidget(pg.PlotWidget):
     def clear_data(self) -> None:
         self._image.clear()
         self._dot.clear()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setBackground(t["plot_bg"])
+        self.setTitle("Pressure Heat Map", color=t["plot_fg"])
+        self._board_rect.setPen(pg.mkPen(t["plot_fg"], width=2))
+        self._dot.setPen(pg.mkPen(t["plot_fg"], width=2))

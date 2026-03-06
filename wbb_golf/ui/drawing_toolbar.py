@@ -9,6 +9,7 @@ from PyQt5.QtCore import pyqtSignal, Qt, QSize
 from PyQt5.QtGui import QColor, QPainter
 
 from wbb_golf.camera.annotations import DrawTool
+from wbb_golf.ui import theme
 
 _COLORS = [
     ("#ff0000", "Red"),
@@ -56,6 +57,8 @@ class DrawingToolbar(QWidget):
     color_changed = pyqtSignal(str)     # hex color
     undo_clicked = pyqtSignal()
     clear_clicked = pyqtSignal()
+    trail_toggled = pyqtSignal(bool)
+    clear_trail_clicked = pyqtSignal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -65,14 +68,17 @@ class DrawingToolbar(QWidget):
         layout.setContentsMargins(4, 0, 4, 0)
         layout.setSpacing(3)
 
-        btn_style = (
-            "QPushButton {"
-            "  padding: 2px 6px; font-size: 10px; border: none;"
-            "  background: transparent; color: #aaa; border-radius: 3px;"
-            "}"
-            "QPushButton:hover { background: #3a3a5c; color: white; }"
-            "QPushButton:checked { background: #4a4a6c; color: white; }"
-        )
+        def _btn_style():
+            t = theme.current_theme()
+            return (
+                f"QPushButton {{"
+                f"  padding: 2px 6px; font-size: 10px; border: none;"
+                f"  background: transparent; color: {t['text_secondary']}; border-radius: 3px;"
+                f"}}"
+                f"QPushButton:hover {{ background: {t['button_bg']}; color: {t['text']}; }}"
+                f"QPushButton:checked {{ background: {t['button_active']}; color: {t['text']}; }}"
+            )
+        btn_style = _btn_style()
 
         # Tool buttons (exclusive, checkable)
         self._tool_group = QButtonGroup(self)
@@ -91,11 +97,10 @@ class DrawingToolbar(QWidget):
         self._tool_group.buttonClicked.connect(self._on_tool_clicked)
 
         # Separator
-        sep = QFrame()
-        sep.setFrameShape(QFrame.VLine)
-        sep.setStyleSheet("color: #3a3a5c;")
-        sep.setFixedWidth(1)
-        layout.addWidget(sep)
+        self._sep1 = QFrame()
+        self._sep1.setFrameShape(QFrame.VLine)
+        self._sep1.setFixedWidth(1)
+        layout.addWidget(self._sep1)
 
         # Color buttons (exclusive)
         self._color_group = QButtonGroup(self)
@@ -116,26 +121,49 @@ class DrawingToolbar(QWidget):
         self._color_group.buttonClicked.connect(self._on_color_clicked)
 
         # Separator
-        sep2 = QFrame()
-        sep2.setFrameShape(QFrame.VLine)
-        sep2.setStyleSheet("color: #3a3a5c;")
-        sep2.setFixedWidth(1)
-        layout.addWidget(sep2)
+        self._sep2 = QFrame()
+        self._sep2.setFrameShape(QFrame.VLine)
+        self._sep2.setFixedWidth(1)
+        layout.addWidget(self._sep2)
 
         # Action buttons
-        undo_btn = QPushButton("Undo")
-        undo_btn.setCursor(Qt.PointingHandCursor)
-        undo_btn.setStyleSheet(btn_style)
-        undo_btn.clicked.connect(self.undo_clicked)
-        layout.addWidget(undo_btn)
+        self._undo_btn = QPushButton("Undo")
+        self._undo_btn.setCursor(Qt.PointingHandCursor)
+        self._undo_btn.setStyleSheet(btn_style)
+        self._undo_btn.clicked.connect(self.undo_clicked)
+        layout.addWidget(self._undo_btn)
 
-        clear_btn = QPushButton("Clear")
-        clear_btn.setCursor(Qt.PointingHandCursor)
-        clear_btn.setStyleSheet(btn_style)
-        clear_btn.clicked.connect(self.clear_clicked)
-        layout.addWidget(clear_btn)
+        self._clear_btn = QPushButton("Clear")
+        self._clear_btn.setCursor(Qt.PointingHandCursor)
+        self._clear_btn.setStyleSheet(btn_style)
+        self._clear_btn.clicked.connect(self.clear_clicked)
+        layout.addWidget(self._clear_btn)
+
+        # Separator
+        self._sep3 = QFrame()
+        self._sep3.setFrameShape(QFrame.VLine)
+        self._sep3.setFixedWidth(1)
+        layout.addWidget(self._sep3)
+
+        # Trail toggle (independent of drawing tool group)
+        self._trail_btn = QPushButton("Trail")
+        self._trail_btn.setCheckable(True)
+        self._trail_btn.setCursor(Qt.PointingHandCursor)
+        self._trail_btn.setStyleSheet(btn_style)
+        self._trail_btn.toggled.connect(self.trail_toggled)
+        layout.addWidget(self._trail_btn)
+
+        self._clear_trail_btn = QPushButton("Clear Trail")
+        self._clear_trail_btn.setCursor(Qt.PointingHandCursor)
+        self._clear_trail_btn.setStyleSheet(btn_style)
+        self._clear_trail_btn.clicked.connect(self.clear_trail_clicked)
+        layout.addWidget(self._clear_trail_btn)
 
         layout.addStretch()
+
+        self._btn_style_fn = _btn_style
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     def _on_tool_clicked(self, btn) -> None:
         # Exclusive toggle: uncheck other tool buttons
@@ -156,3 +184,16 @@ class DrawingToolbar(QWidget):
             b._update_style()
         color_id = self._color_group.id(btn)
         self.color_changed.emit(self._color_buttons[color_id])
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        style = self._btn_style_fn()
+        for btn in self._tool_group.buttons():
+            btn.setStyleSheet(style)
+        self._undo_btn.setStyleSheet(style)
+        self._clear_btn.setStyleSheet(style)
+        self._trail_btn.setStyleSheet(style)
+        self._clear_trail_btn.setStyleSheet(style)
+        self._sep1.setStyleSheet(f"color: {t['border']};")
+        self._sep2.setStyleSheet(f"color: {t['border']};")
+        self._sep3.setStyleSheet(f"color: {t['border']};")

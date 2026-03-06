@@ -8,6 +8,7 @@ from PyQt5.QtCore import Qt
 
 from .metric_registry import METRIC_REGISTRY, MetricDef
 from .tile_config import load_tile_config, save_tile_config
+from . import theme
 
 
 class MetricCell(QWidget):
@@ -21,17 +22,21 @@ class MetricCell(QWidget):
 
         self._value_label = QLabel("--")
         self._value_label.setAlignment(Qt.AlignCenter)
-        self._value_label.setStyleSheet(
-            "font-size: 24px; font-weight: bold; color: white;"
-        )
         layout.addWidget(self._value_label)
 
         self._name_label = QLabel(label)
         self._name_label.setAlignment(Qt.AlignCenter)
-        self._name_label.setStyleSheet("font-size: 10px; color: #888;")
         layout.addWidget(self._name_label)
 
         self.setFixedWidth(width)
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self._value_label.setStyleSheet(
+            f"font-size: 24px; font-weight: bold; color: {t['text']};"
+        )
+        self._name_label.setStyleSheet(f"font-size: 10px; color: {t['text_muted']};")
 
     def set_value(self, text: str, color: str = "white") -> None:
         self._value_label.setText(text)
@@ -53,7 +58,7 @@ class MetricCell(QWidget):
 def _make_separator() -> QFrame:
     sep = QFrame()
     sep.setFrameShape(QFrame.VLine)
-    sep.setStyleSheet("color: #3a3a5c;")
+    sep.setStyleSheet(f"color: {theme.current_theme()['border']};")
     sep.setFixedWidth(1)
     return sep
 
@@ -63,13 +68,6 @@ class KeyMetricsBar(QWidget):
 
     def __init__(self, tile_keys: list[str] | None = None, parent=None):
         super().__init__(parent)
-        self.setStyleSheet(
-            "KeyMetricsBar {"
-            "  background: #252540;"
-            "  border: 1px solid #3a3a5c;"
-            "  border-radius: 6px;"
-            "}"
-        )
 
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(4, 4, 4, 4)
@@ -87,6 +85,9 @@ class KeyMetricsBar(QWidget):
         if tile_keys is None:
             tile_keys = load_tile_config()
         self.rebuild(tile_keys)
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     def rebuild(self, tile_keys: list[str]) -> None:
         """Tear down and recreate cells from *tile_keys*."""
@@ -150,16 +151,34 @@ class KeyMetricsBar(QWidget):
     def clear(self) -> None:
         """Reset all cells to defaults."""
         for _key, cell in self._cells:
-            cell.set_value("--", "white")
+            cell.set_value("--", theme.current_theme()["text"])
         self._last_phase = ""
 
     # ---- Right-click context menu ----
 
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"KeyMetricsBar {{"
+            f"  background: {t['panel_bg']};"
+            f"  border: 1px solid {t['border']};"
+            f"  border-radius: 6px;"
+            f"}}"
+        )
+        # Update cells and separators
+        for _key, cell in self._cells:
+            cell.apply_theme()
+        for i in range(self._layout.count()):
+            w = self._layout.itemAt(i).widget()
+            if isinstance(w, QFrame) and w.frameShape() == QFrame.VLine:
+                w.setStyleSheet(f"color: {t['border']};")
+
     def contextMenuEvent(self, event) -> None:
+        t = theme.current_theme()
         menu = QMenu(self)
         menu.setStyleSheet(
-            "QMenu { background: #252540; color: white; border: 1px solid #3a3a5c; }"
-            "QMenu::item:selected { background: #3a3a5c; }"
+            f"QMenu {{ background: {t['panel_bg']}; color: {t['text']}; border: 1px solid {t['border']}; }}"
+            f"QMenu::item:selected {{ background: {t['button_bg']}; }}"
         )
         action = QAction("Configure Tiles\u2026", self)
         action.triggered.connect(self._open_configure_dialog)

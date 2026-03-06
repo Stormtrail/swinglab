@@ -6,6 +6,8 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt
 
+from . import theme
+
 
 class LaunchMonitorTab(QWidget):
     """Displays ball data, club data, and shot history from the Nova launch monitor."""
@@ -18,20 +20,14 @@ class LaunchMonitorTab(QWidget):
         left = QVBoxLayout()
 
         self._status_label = QLabel("Launch monitor inactive")
-        self._status_label.setStyleSheet(
-            "font-size: 14px; color: gray; padding: 4px;"
-        )
         left.addWidget(self._status_label)
 
         # Ball Data group
-        ball_group = QGroupBox("Ball Data")
-        ball_group.setStyleSheet(
-            "QGroupBox { color: #66aaff; font-weight: bold; border: 1px solid #444; "
-            "border-radius: 4px; margin-top: 8px; padding-top: 14px; } "
-            "QGroupBox::title { subcontrol-origin: margin; left: 8px; }"
-        )
+        self._ball_group = QGroupBox("Ball Data")
         ball_grid = QGridLayout()
         self._ball_labels: dict[str, QLabel] = {}
+        self._field_name_labels: list[QLabel] = []
+        self._unit_labels: list[QLabel] = []
         ball_fields = [
             ("Speed", "mph"),
             ("VLA", "\u00b0"),
@@ -43,26 +39,20 @@ class LaunchMonitorTab(QWidget):
         ]
         for row, (name, unit) in enumerate(ball_fields):
             lbl = QLabel(f"{name}:")
-            lbl.setStyleSheet("color: #aaaaaa;")
+            self._field_name_labels.append(lbl)
             val = QLabel("--")
-            val.setStyleSheet("color: white; font-weight: bold;")
             val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             unit_lbl = QLabel(unit)
-            unit_lbl.setStyleSheet("color: #666666; font-size: 11px;")
+            self._unit_labels.append(unit_lbl)
             ball_grid.addWidget(lbl, row, 0)
             ball_grid.addWidget(val, row, 1)
             ball_grid.addWidget(unit_lbl, row, 2)
             self._ball_labels[name] = val
-        ball_group.setLayout(ball_grid)
-        left.addWidget(ball_group)
+        self._ball_group.setLayout(ball_grid)
+        left.addWidget(self._ball_group)
 
         # Club Data group
-        club_group = QGroupBox("Club Data")
-        club_group.setStyleSheet(
-            "QGroupBox { color: #ff6666; font-weight: bold; border: 1px solid #444; "
-            "border-radius: 4px; margin-top: 8px; padding-top: 14px; } "
-            "QGroupBox::title { subcontrol-origin: margin; left: 8px; }"
-        )
+        self._club_group = QGroupBox("Club Data")
         club_grid = QGridLayout()
         self._club_labels: dict[str, QLabel] = {}
         club_fields = [
@@ -76,36 +66,33 @@ class LaunchMonitorTab(QWidget):
         ]
         for row, (name, unit) in enumerate(club_fields):
             lbl = QLabel(f"{name}:")
-            lbl.setStyleSheet("color: #aaaaaa;")
+            self._field_name_labels.append(lbl)
             val = QLabel("--")
-            val.setStyleSheet("color: white; font-weight: bold;")
             val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             unit_lbl = QLabel(unit)
-            unit_lbl.setStyleSheet("color: #666666; font-size: 11px;")
+            self._unit_labels.append(unit_lbl)
             club_grid.addWidget(lbl, row, 0)
             club_grid.addWidget(val, row, 1)
             club_grid.addWidget(unit_lbl, row, 2)
             self._club_labels[name] = val
-        club_group.setLayout(club_grid)
-        left.addWidget(club_group)
+        self._club_group.setLayout(club_grid)
+        left.addWidget(self._club_group)
 
         left.addStretch()
         layout.addLayout(left, stretch=1)
 
         # --- Right panel: shot history ---
         right = QVBoxLayout()
-        history_label = QLabel("Shot History")
-        history_label.setStyleSheet("color: gray; font-size: 12px; padding: 4px;")
-        right.addWidget(history_label)
+        self._history_label = QLabel("Shot History")
+        right.addWidget(self._history_label)
 
         self._history_list = QListWidget()
-        self._history_list.setStyleSheet(
-            "QListWidget { background: #2a2a2a; color: white; border: 1px solid #444; "
-            "border-radius: 4px; } "
-            "QListWidget::item { padding: 4px; border-bottom: 1px solid #333; }"
-        )
         right.addWidget(self._history_list)
         layout.addLayout(right, stretch=1)
+
+        self._connected = False
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     def add_shot(self, shot) -> None:
         """Update current data display and prepend to history."""
@@ -144,8 +131,9 @@ class LaunchMonitorTab(QWidget):
 
     def set_connection_status(self, connected: bool, text: str) -> None:
         """Update the connection status label."""
-        color = "#00cc66" if connected else "gray"
+        self._connected = connected
         self._status_label.setText(text)
+        color = "#00cc66" if connected else theme.current_theme()["text_muted"]
         self._status_label.setStyleSheet(f"font-size: 14px; color: {color}; padding: 4px;")
 
     def clear_data(self) -> None:
@@ -155,5 +143,35 @@ class LaunchMonitorTab(QWidget):
         for lbl in self._club_labels.values():
             lbl.setText("--")
         self._history_list.clear()
+        self._connected = False
         self._status_label.setText("Launch monitor inactive")
-        self._status_label.setStyleSheet("font-size: 14px; color: gray; padding: 4px;")
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        status_color = "#00cc66" if self._connected else t["text_muted"]
+        self._status_label.setStyleSheet(
+            f"font-size: 14px; color: {status_color}; padding: 4px;"
+        )
+        def _group_style(accent: str) -> str:
+            return (
+                f"QGroupBox {{ color: {accent}; font-weight: bold; border: 1px solid {t['border']}; "
+                f"border-radius: 4px; margin-top: 8px; padding-top: 14px; }} "
+                f"QGroupBox::title {{ subcontrol-origin: margin; left: 8px; }}"
+            )
+        self._ball_group.setStyleSheet(_group_style("#66aaff"))
+        self._club_group.setStyleSheet(_group_style("#ff6666"))
+        for lbl in self._field_name_labels:
+            lbl.setStyleSheet(f"color: {t['text_secondary']};")
+        for val in list(self._ball_labels.values()) + list(self._club_labels.values()):
+            val.setStyleSheet(f"color: {t['text']}; font-weight: bold;")
+        for lbl in self._unit_labels:
+            lbl.setStyleSheet(f"color: {t['text_muted']}; font-size: 11px;")
+        self._history_label.setStyleSheet(
+            f"color: {t['text_muted']}; font-size: 12px; padding: 4px;"
+        )
+        self._history_list.setStyleSheet(
+            f"QListWidget {{ background: {t['surface']}; color: {t['text']}; "
+            f"border: 1px solid {t['border']}; border-radius: 4px; }} "
+            f"QListWidget::item {{ padding: 4px; border-bottom: 1px solid {t['border']}; }}"
+        )

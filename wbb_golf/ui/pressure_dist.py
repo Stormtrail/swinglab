@@ -4,6 +4,7 @@ import pyqtgraph as pg
 from PyQt5.QtCore import Qt
 
 from ..processing.cop import CoPSample
+from . import theme
 
 
 class PressureDistWidget(pg.PlotWidget):
@@ -14,14 +15,13 @@ class PressureDistWidget(pg.PlotWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setBackground("k")
-        self.setTitle("Pressure Distribution (L/R %)", color="w")
         self.setLabel("bottom", "Time", units="s")
         self.setLabel("left", "Weight", units="%")
         self.setYRange(0, 100)
 
         # 50% reference line
-        self.addItem(pg.InfiniteLine(pos=50, angle=0, pen=pg.mkPen("w", width=0.5, style=Qt.DashLine)))
+        self._ref_line = pg.InfiniteLine(pos=50, angle=0, pen=pg.mkPen("w", width=0.5, style=Qt.DashLine))
+        self.addItem(self._ref_line)
 
         self._left_line = self.plot(pen=pg.mkPen("#66aaff", width=2), name="Left %")
         self._right_line = self.plot(pen=pg.mkPen("#ff6666", width=2), name="Right %")
@@ -31,6 +31,9 @@ class PressureDistWidget(pg.PlotWidget):
         self._left_pct: list[float] = []
         self._right_pct: list[float] = []
         self._t0: float | None = None
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     def update(self, sample: CoPSample) -> None:
         if self._t0 is None:
@@ -65,3 +68,9 @@ class PressureDistWidget(pg.PlotWidget):
         self._t0 = None
         self._left_line.clear()
         self._right_line.clear()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setBackground(t["plot_bg"])
+        self.setTitle("Pressure Distribution (L/R %)", color=t["plot_fg"])
+        self._ref_line.setPen(pg.mkPen(t["plot_grid"], width=0.5, style=Qt.DashLine))

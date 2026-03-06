@@ -10,6 +10,7 @@ from PyQt5.QtCore import Qt
 
 from .metric_registry import METRIC_REGISTRY, ALL_CATEGORIES
 from .tile_config import DEFAULT_TILES
+from . import theme
 
 
 class ConfigureTilesDialog(QDialog):
@@ -19,21 +20,6 @@ class ConfigureTilesDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Configure Tiles")
         self.setMinimumSize(520, 400)
-        self.setStyleSheet(
-            "QDialog { background: #1a1a2e; color: white; }"
-            "QLabel { color: white; font-weight: bold; }"
-            "QListWidget {"
-            "  background: #252540; color: white;"
-            "  border: 1px solid #3a3a5c; border-radius: 4px;"
-            "}"
-            "QListWidget::item { padding: 4px; }"
-            "QListWidget::item:selected { background: #3a3a5c; }"
-            "QPushButton {"
-            "  background: #3a3a5c; color: white; border: none;"
-            "  padding: 6px 12px; border-radius: 4px; min-width: 32px;"
-            "}"
-            "QPushButton:hover { background: #4a4a6c; }"
-        )
 
         self._result_keys: list[str] = list(current_keys)
 
@@ -42,11 +28,11 @@ class ConfigureTilesDialog(QDialog):
         body = QHBoxLayout()
         outer.addLayout(body)
 
-        # --- Active list (left) ---
+        # --- Available list (left) ---
         left_col = QVBoxLayout()
-        left_col.addWidget(QLabel("Active Tiles:"))
-        self._active_list = QListWidget()
-        left_col.addWidget(self._active_list)
+        left_col.addWidget(QLabel("Available:"))
+        self._available_list = QListWidget()
+        left_col.addWidget(self._available_list)
         body.addLayout(left_col, stretch=1)
 
         # --- Transfer buttons (center) ---
@@ -76,11 +62,11 @@ class ConfigureTilesDialog(QDialog):
         btn_col.addStretch()
         body.addLayout(btn_col)
 
-        # --- Available list (right) ---
+        # --- Active list (right) ---
         right_col = QVBoxLayout()
-        right_col.addWidget(QLabel("Available:"))
-        self._available_list = QListWidget()
-        right_col.addWidget(self._available_list)
+        right_col.addWidget(QLabel("Active Tiles:"))
+        self._active_list = QListWidget()
+        right_col.addWidget(self._active_list)
         body.addLayout(right_col, stretch=1)
 
         # --- Bottom buttons ---
@@ -91,15 +77,34 @@ class ConfigureTilesDialog(QDialog):
         bottom.addStretch()
 
         button_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        button_box.setStyleSheet(
-            "QPushButton { min-width: 70px; }"
-        )
+        button_box.setStyleSheet("QPushButton { min-width: 70px; }")
         button_box.accepted.connect(self.accept)
         button_box.rejected.connect(self.reject)
         bottom.addWidget(button_box)
         outer.addLayout(bottom)
 
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
+
         self._populate()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"QDialog {{ background: {t['dialog_bg']}; color: {t['text']}; }}"
+            f"QLabel {{ color: {t['text']}; font-weight: bold; }}"
+            f"QListWidget {{"
+            f"  background: {t['panel_bg']}; color: {t['text']};"
+            f"  border: 1px solid {t['border']}; border-radius: 4px;"
+            f"}}"
+            f"QListWidget::item {{ padding: 4px; }}"
+            f"QListWidget::item:selected {{ background: {t['button_bg']}; }}"
+            f"QPushButton {{"
+            f"  background: {t['button_bg']}; color: {t['text']}; border: none;"
+            f"  padding: 6px 12px; border-radius: 4px; min-width: 32px;"
+            f"}}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+        )
 
     # ---- Population ----
 

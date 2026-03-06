@@ -39,12 +39,13 @@ class TestFormatNone:
 
 
 class TestColorNone:
-    """Every color_fn must return 'white' when given None."""
+    """Every color_fn must return the theme text color when given None."""
 
     @pytest.mark.parametrize("key", list(METRIC_REGISTRY.keys()))
     def test_color_none(self, key):
+        from wbb_golf.ui import theme
         md = METRIC_REGISTRY[key]
-        assert md.color_fn(None) == "white"
+        assert md.color_fn(None) == theme.current_theme()["text"]
 
 
 class TestFormatValues:

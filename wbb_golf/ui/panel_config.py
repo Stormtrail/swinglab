@@ -1,0 +1,43 @@
+"""Persist dashboard dock layout to ~/.config/shanktuary/dashboard_layout.dat."""
+
+from __future__ import annotations
+
+import struct
+from pathlib import Path
+
+from PyQt5.QtCore import QByteArray
+
+CONFIG_DIR = Path.home() / ".config" / "shanktuary"
+CONFIG_FILE = CONFIG_DIR / "dashboard_layout.dat"
+
+# Bump this when the dock widget set changes to invalidate old layouts.
+LAYOUT_VERSION = 2
+
+
+def save_dashboard_layout(state: QByteArray) -> None:
+    """Write version prefix + raw QByteArray bytes to disk."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    raw = bytes(state)
+    CONFIG_FILE.write_bytes(struct.pack("<I", LAYOUT_VERSION) + raw)
+
+
+def load_dashboard_layout() -> QByteArray | None:
+    """Load saved layout.  Returns None on missing file or version mismatch."""
+    try:
+        data = CONFIG_FILE.read_bytes()
+    except OSError:
+        return None
+    if len(data) < 4:
+        return None
+    version = struct.unpack("<I", data[:4])[0]
+    if version != LAYOUT_VERSION:
+        return None
+    return QByteArray(data[4:])
+
+
+def delete_dashboard_layout() -> None:
+    """Remove the saved layout file (if it exists)."""
+    try:
+        CONFIG_FILE.unlink()
+    except OSError:
+        pass

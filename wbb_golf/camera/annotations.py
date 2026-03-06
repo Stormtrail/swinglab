@@ -30,6 +30,73 @@ class Annotation:
     # FREEHAND: [(x0,y0), ..., (xN,yN)]
 
 
+# MediaPipe landmark indices for club head extrapolation
+LEFT_WRIST = 15
+LEFT_HAND = 19
+RIGHT_WRIST = 16
+RIGHT_HAND = 20
+
+
+def extrapolate_club_head(
+    wrist_x: float, wrist_y: float,
+    hand_x: float, hand_y: float,
+    extension_factor: float = 2.5,
+) -> NormPoint:
+    """Extend the wrist→hand vector to approximate club head position.
+
+    Returns normalized (x, y).
+    """
+    dx = hand_x - wrist_x
+    dy = hand_y - wrist_y
+    return (hand_x + dx * extension_factor, hand_y + dy * extension_factor)
+
+
+class ClubHeadTrailStore:
+    """Stores left and right club-head trail points across frames."""
+
+    def __init__(self, extension_factor: float = 2.5) -> None:
+        self._extension_factor = extension_factor
+        self._left: list[NormPoint] = []
+        self._right: list[NormPoint] = []
+
+    def push_from_landmarks(self, landmarks) -> None:
+        """Extract wrist/hand landmarks, extrapolate, and append to trails."""
+        if not landmarks or len(landmarks) < 21:
+            return
+
+        lw = landmarks[LEFT_WRIST]
+        lh = landmarks[LEFT_HAND]
+        if lw.visibility > 0.5 and lh.visibility > 0.5:
+            pt = extrapolate_club_head(
+                lw.x, lw.y, lh.x, lh.y, self._extension_factor,
+            )
+            self._left.append(pt)
+
+        rw = landmarks[RIGHT_WRIST]
+        rh = landmarks[RIGHT_HAND]
+        if rw.visibility > 0.5 and rh.visibility > 0.5:
+            pt = extrapolate_club_head(
+                rw.x, rw.y, rh.x, rh.y, self._extension_factor,
+            )
+            self._right.append(pt)
+
+    def clear(self) -> None:
+        self._left.clear()
+        self._right.clear()
+
+    @property
+    def left_trail(self) -> list[NormPoint]:
+        return list(self._left)
+
+    @property
+    def right_trail(self) -> list[NormPoint]:
+        return list(self._right)
+
+    @property
+    def point_count(self) -> int:
+        return len(self._left) + len(self._right)
+
+
 class AnnotationStore:
     """Manages a stack of annotations with undo support."""
 

@@ -76,6 +76,26 @@ class FrameBuffer:
             return self._buffer[offset]
         return None
 
+    def prepend_preroll(self, frames: list[BufferedFrame]) -> None:
+        """Inject pre-roll frames at the start of the recording buffer.
+
+        The pre-roll frames are renumbered so they precede the existing
+        buffer contents with a contiguous frame_index sequence.
+        """
+        if not frames:
+            return
+        # Renumber: pre-roll gets indices 0..len-1, existing get len..len+N-1
+        existing = list(self._buffer)
+        offset = len(frames)
+        for i, f in enumerate(frames):
+            f.frame_index = i
+        for f in existing:
+            f.frame_index += offset
+        # Rebuild with expanded capacity so nothing is dropped
+        new_cap = max(self._capacity, len(frames) + len(existing))
+        self._buffer = deque(frames + existing, maxlen=new_cap)
+        self._next_index = len(self._buffer)
+
     def clear(self) -> None:
         self._buffer.clear()
         self._next_index = 0

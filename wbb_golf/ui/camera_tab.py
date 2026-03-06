@@ -7,8 +7,10 @@ from PyQt5.QtGui import QImage, QPixmap, QPainter, QPen, QColor, QFont
 from PyQt5.QtCore import Qt, QPointF, pyqtSignal
 
 from wbb_golf.camera.com_estimator import SEGMENTS, _get_point
+from wbb_golf.camera.annotations import ClubHeadTrailStore
 from .video_canvas import VideoCanvas
 from .drawing_toolbar import DrawingToolbar
+from . import theme
 
 # Skeleton connections: pairs of MediaPipe landmark indices
 _CONNECTIONS = [
@@ -48,6 +50,8 @@ class CameraTabWidget(QWidget):
         self._skeleton_visible = True
         self._com_visible = True
         self._angles_visible = True
+        self._trail_visible = False
+        self._trail_store = ClubHeadTrailStore()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -62,13 +66,6 @@ class CameraTabWidget(QWidget):
         # Settings button at right end of toolbar
         self._settings_btn = QPushButton("Settings")
         self._settings_btn.setCursor(Qt.PointingHandCursor)
-        self._settings_btn.setStyleSheet(
-            "QPushButton {"
-            "  padding: 2px 6px; font-size: 10px; border: none;"
-            "  background: transparent; color: #aaa; border-radius: 3px;"
-            "}"
-            "QPushButton:hover { background: #3a3a5c; color: white; }"
-        )
         self._settings_btn.clicked.connect(
             lambda: self.settings_requested.emit(self._camera_id)
         )
@@ -79,6 +76,11 @@ class CameraTabWidget(QWidget):
         self._toolbar.color_changed.connect(self._canvas.set_color)
         self._toolbar.undo_clicked.connect(self._on_undo)
         self._toolbar.clear_clicked.connect(self._on_clear)
+        self._toolbar.trail_toggled.connect(self._on_trail_toggled)
+        self._toolbar.clear_trail_clicked.connect(self._on_clear_trail)
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     @property
     def camera_id(self) -> str:
@@ -96,52 +98,73 @@ class CameraTabWidget(QWidget):
         qimg = QImage(img.data, w, h, 3 * w, QImage.Format_RGB888).rgbSwapped()
         pixmap = QPixmap.fromImage(qimg)
 
+        # Accumulate trail BEFORE painting so current frame is included
+        if self._trail_visible and pose_frame.landmarks:
+            self._trail_store.push_from_landmarks(pose_frame.landmarks)
+
         any_overlay = self._skeleton_visible or self._com_visible or self._angles_visible
-        if pose_frame.landmarks and any_overlay:
+        has_trail = self._trail_visible and self._trail_store.point_count > 0
+        needs_painter = (pose_frame.landmarks and any_overlay) or has_trail
+
+        if needs_painter:
             painter = QPainter(pixmap)
             painter.setRenderHint(QPainter.Antialiasing)
 
-            if self._skeleton_visible:
-                # Draw connections
-                pen = QPen(QColor(0, 255, 128), 2)
-                painter.setPen(pen)
-                for i, j in _CONNECTIONS:
-                    if i < len(pose_frame.landmarks) and j < len(pose_frame.landmarks):
-                        a = pose_frame.landmarks[i]
-                        b = pose_frame.landmarks[j]
-                        if a.visibility > 0.5 and b.visibility > 0.5:
-                            ax = int(a.x * w)
-                            ay = int(a.y * h)
-                            bx = int(b.x * w)
-                            by = int(b.y * h)
-                            painter.drawLine(ax, ay, bx, by)
+            if pose_frame.landmarks and any_overlay:
+                if self._skeleton_visible:
+                    # Draw connections
+                    pen = QPen(QColor(0, 255, 128), 2)
+                    painter.setPen(pen)
+                    for i, j in _CONNECTIONS:
+                        if i < len(pose_frame.landmarks) and j < len(pose_frame.landmarks):
+                            a = pose_frame.landmarks[i]
+                            b = pose_frame.landmarks[j]
+                            if a.visibility > 0.5 and b.visibility > 0.5:
+                                ax = int(a.x * w)
+                                ay = int(a.y * h)
+                                bx = int(b.x * w)
+                                by = int(b.y * h)
+                                painter.drawLine(ax, ay, bx, by)
 
-                # Draw landmark dots
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(QColor(255, 255, 0))
-                for lm in pose_frame.landmarks:
-                    if lm.visibility > 0.5:
-                        x = int(lm.x * w)
-                        y = int(lm.y * h)
-                        painter.drawEllipse(x - 3, y - 3, 6, 6)
+                    # Draw landmark dots
+                    painter.setPen(Qt.NoPen)
+                    painter.setBrush(QColor(255, 255, 0))
+                    for lm in pose_frame.landmarks:
+                        if lm.visibility > 0.5:
+                            x = int(lm.x * w)
+                            y = int(lm.y * h)
+                            painter.drawEllipse(x - 3, y - 3, 6, 6)
 
-            if self._com_visible:
-                self._draw_com_marker(painter, pose_frame.landmarks, w, h)
+                if self._com_visible:
+                    self._draw_com_marker(painter, pose_frame.landmarks, w, h)
 
-            if self._angles_visible and pose_result and pose_result.has_landmarks:
-                self._draw_angles(painter, pose_result)
+                if self._angles_visible and pose_result and pose_result.has_landmarks:
+                    self._draw_angles(painter, pose_result)
+
+            if has_trail:
+                self._draw_trail(painter, w, h)
 
             painter.end()
 
         self._canvas.set_pixmap(pixmap)
 
-    def show_playback_frame(self, frame_bgr) -> None:
-        """Display a raw BGR frame during video playback (no pose overlay)."""
+    def show_playback_frame(self, frame_bgr, landmarks=None) -> None:
+        """Display a raw BGR frame during video playback with optional trail overlay."""
         if not self.isVisible():
             return
         h, w = frame_bgr.shape[:2]
         qimg = QImage(frame_bgr.data, w, h, 3 * w, QImage.Format_RGB888).rgbSwapped()
         pixmap = QPixmap.fromImage(qimg)
+
+        if self._trail_visible and landmarks:
+            self._trail_store.push_from_landmarks(landmarks)
+
+        if self._trail_visible and self._trail_store.point_count > 0:
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.Antialiasing)
+            self._draw_trail(painter, w, h)
+            painter.end()
+
         self._canvas.set_pixmap(pixmap)
 
     def clear_data(self) -> None:
@@ -166,11 +189,25 @@ class CameraTabWidget(QWidget):
     def set_angles_visible(self, visible: bool) -> None:
         self._angles_visible = visible
 
+    def set_trail_visible(self, visible: bool) -> None:
+        self._trail_visible = visible
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self._settings_btn.setStyleSheet(
+            f"QPushButton {{"
+            f"  padding: 2px 6px; font-size: 10px; border: none;"
+            f"  background: transparent; color: {t['text_secondary']}; border-radius: 3px;"
+            f"}}"
+            f"QPushButton:hover {{ background: {t['button_bg']}; color: {t['text']}; }}"
+        )
+
     def contextMenuEvent(self, event) -> None:
+        t = theme.current_theme()
         menu = QMenu(self)
         menu.setStyleSheet(
-            "QMenu { background: #2a2a4a; color: white; border: 1px solid #3a3a5c; }"
-            "QMenu::item:selected { background: #4a4a6c; }"
+            f"QMenu {{ background: {t['surface']}; color: {t['text']}; border: 1px solid {t['border']}; }}"
+            f"QMenu::item:selected {{ background: {t['button_active']}; }}"
         )
 
         all_visible = self._skeleton_visible and self._com_visible and self._angles_visible
@@ -191,6 +228,12 @@ class CameraTabWidget(QWidget):
         elif action is not None and action == remove_action:
             self.remove_requested.emit(self._camera_id)
 
+    def _on_trail_toggled(self, checked: bool) -> None:
+        self._trail_visible = checked
+
+    def _on_clear_trail(self) -> None:
+        self._trail_store.clear()
+
     def _on_undo(self) -> None:
         self._canvas.annotation_store.undo()
         self._canvas.update()
@@ -198,6 +241,33 @@ class CameraTabWidget(QWidget):
     def _on_clear(self) -> None:
         self._canvas.annotation_store.clear()
         self._canvas.update()
+
+    def _draw_trail(self, painter: QPainter, img_w: int, img_h: int) -> None:
+        """Draw left (cyan) and right (orange) club head trail polylines."""
+        for trail, color in [
+            (self._trail_store.left_trail, QColor(0, 255, 255)),
+            (self._trail_store.right_trail, QColor(255, 165, 0)),
+        ]:
+            if len(trail) < 1:
+                continue
+            pen = QPen(color, 2)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            # Draw polyline connecting consecutive points
+            if len(trail) >= 2:
+                for k in range(len(trail) - 1):
+                    x0 = int(trail[k][0] * img_w)
+                    y0 = int(trail[k][1] * img_h)
+                    x1 = int(trail[k + 1][0] * img_w)
+                    y1 = int(trail[k + 1][1] * img_h)
+                    painter.drawLine(x0, y0, x1, y1)
+            # Dot at latest position
+            last = trail[-1]
+            lx = int(last[0] * img_w)
+            ly = int(last[1] * img_h)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(color)
+            painter.drawEllipse(lx - 4, ly - 4, 8, 8)
 
     def _draw_com_marker(self, painter: QPainter, landmarks, img_w, img_h) -> None:
         """Draw a magenta crosshair at the 2D projected CoM."""

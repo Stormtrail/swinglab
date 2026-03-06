@@ -6,6 +6,8 @@ from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDialogButtonBox,
 )
 
+from . import theme
+
 _RESOLUTIONS = [
     (640, 480),
     (1280, 720),
@@ -23,25 +25,6 @@ class CameraSettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Camera Settings")
         self.setMinimumWidth(300)
-        self.setStyleSheet(
-            "QDialog { background: #1a1a2e; color: white; }"
-            "QLabel { color: white; font-weight: bold; }"
-            "QComboBox {"
-            "  background: #252540; color: white;"
-            "  border: 1px solid #3a3a5c; border-radius: 4px;"
-            "  padding: 4px 8px;"
-            "}"
-            "QComboBox::drop-down { border: none; }"
-            "QComboBox QAbstractItemView {"
-            "  background: #252540; color: white;"
-            "  selection-background-color: #3a3a5c;"
-            "}"
-            "QPushButton {"
-            "  background: #3a3a5c; color: white; border: none;"
-            "  padding: 6px 12px; border-radius: 4px; min-width: 70px;"
-            "}"
-            "QPushButton:hover { background: #4a4a6c; }"
-        )
 
         layout = QVBoxLayout(self)
 
@@ -84,6 +67,31 @@ class CameraSettingsDialog(QDialog):
         button_box.accepted.connect(self.accept)
         button_box.rejected.connect(self.reject)
         layout.addWidget(button_box)
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"QDialog {{ background: {t['dialog_bg']}; color: {t['text']}; }}"
+            f"QLabel {{ color: {t['text']}; font-weight: bold; }}"
+            f"QComboBox {{"
+            f"  background: {t['panel_bg']}; color: {t['text']};"
+            f"  border: 1px solid {t['border']}; border-radius: 4px;"
+            f"  padding: 4px 8px;"
+            f"}}"
+            f"QComboBox::drop-down {{ border: none; }}"
+            f"QComboBox QAbstractItemView {{"
+            f"  background: {t['panel_bg']}; color: {t['text']};"
+            f"  selection-background-color: {t['button_bg']};"
+            f"}}"
+            f"QPushButton {{"
+            f"  background: {t['button_bg']}; color: {t['text']}; border: none;"
+            f"  padding: 6px 12px; border-radius: 4px; min-width: 70px;"
+            f"}}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+        )
 
     def selected_settings(self) -> tuple[int, int, float]:
         """Return (width, height, fps) chosen by the user."""

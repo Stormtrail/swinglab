@@ -1,10 +1,13 @@
-"""Tiled dashboard layout replacing the old QTabWidget container."""
+"""Dock-based dashboard layout with drag-and-drop rearrangement."""
 
 from __future__ import annotations
 
 import time
 
-from PyQt5.QtWidgets import QWidget, QVBoxLayout, QSplitter
+from PyQt5.QtWidgets import (
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QDockWidget, QMenu,
+    QAction, QSizePolicy, QLabel, QPushButton,
+)
 from PyQt5.QtCore import Qt, pyqtSignal
 
 from ..processing.cop import CoPSample
@@ -17,21 +20,96 @@ from .heat_map import HeatMapWidget
 from .pressure_line import PressureLineWidget
 from .camera_tab import CameraTabWidget
 from .launch_monitor_tab import LaunchMonitorTab
-from .dashboard_panel import DashboardPanel
-from .dual_camera_view import DualCameraView
+from .camera_panel import CameraPanel
 from .recording_mode_view import RecordingModeView
+from .skeleton_view import SkeletonView
+from .panel_config import save_dashboard_layout, load_dashboard_layout, delete_dashboard_layout
+from . import theme
+
+_DOCK_FEATURES = (
+    QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable
+)
 
 
-class DashboardContainer(QWidget):
-    """Tiled dashboard layout. Same public API as VisualizationTabs."""
+class _DockTitleBar(QWidget):
+    """Custom title bar with a 'Dock' button that appears when floating."""
+
+    def __init__(self, title: str, parent: QDockWidget) -> None:
+        super().__init__(parent)
+        self._dock = parent
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(6, 2, 4, 2)
+        layout.setSpacing(4)
+
+        self._label = QLabel(title)
+        layout.addWidget(self._label, stretch=1)
+
+        self._dock_btn = QPushButton("Dock")
+        self._dock_btn.setCursor(Qt.PointingHandCursor)
+        self._dock_btn.setFixedHeight(20)
+        self._dock_btn.clicked.connect(lambda: self._dock.setFloating(False))
+        self._dock_btn.hide()
+        layout.addWidget(self._dock_btn)
+
+        self._dock.topLevelChanged.connect(self._on_float_changed)
+        self.apply_theme()
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+
+    def _on_float_changed(self, floating: bool) -> None:
+        self._dock_btn.setVisible(floating)
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self._label.setStyleSheet(
+            f"color: {t['text_muted']}; font-size: 11px;"
+        )
+        self._dock_btn.setStyleSheet(
+            f"QPushButton {{ background: {t['button_bg']}; color: {t['text']};"
+            f" border: none; padding: 1px 8px; border-radius: 3px; font-size: 10px; }}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+        )
+
+
+class _UnclosableDock(QDockWidget):
+    """QDockWidget that ignores close events (prevents the OS window-frame X
+    button from hiding the dock when it is floating)."""
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        event.ignore()
+
+
+def _make_dock(title: str, object_name: str, widget: QWidget) -> _UnclosableDock:
+    """Create a QDockWidget with consistent settings."""
+    dock = _UnclosableDock(title)
+    dock.setObjectName(object_name)
+    dock.setFeatures(_DOCK_FEATURES)
+    dock.setTitleBarWidget(_DockTitleBar(title, dock))
+    dock.setWidget(widget)
+    # Allow docks to be resized very small — override content minimumSizeHint
+    widget.setMinimumSize(80, 60)
+    return dock
+
+
+class DashboardContainer(QMainWindow):
+    """Dock-based dashboard layout.  Same public API as the old QWidget version."""
 
     camera_add_requested = pyqtSignal()
+    start_recording_requested = pyqtSignal()
+    stop_recording_requested = pyqtSignal()
+    exit_setup_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(4)
+        # Behave as an embedded child widget, not a top-level window
+        self.setWindowFlags(Qt.Widget)
+        self.setDockNestingEnabled(True)
+
+        # Minimal central widget — docks surround it.
+        # Must not be zero-size or Qt has no area for dock drop-zone indicators.
+        placeholder = QWidget()
+        placeholder.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.setCentralWidget(placeholder)
 
         # Create all visualization widgets
         self._pressure_line = PressureLineWidget()
@@ -41,137 +119,191 @@ class DashboardContainer(QWidget):
         self._pressure_dist = PressureDistWidget()
         self._launch_monitor = LaunchMonitorTab()
 
+        # Camera panel (always exists — replaces DualCameraView)
+        self._camera_panel = CameraPanel()
+        self._camera_panel.camera_add_requested.connect(self.camera_add_requested)
+
+        # Skeleton-only view (stick figure on dark background)
+        self._skeleton_view = SkeletonView()
+
         # Multi-camera tab tracking
         self._camera_tabs: dict[str, CameraTabWidget] = {}
-
-        # Dual-camera view (created lazily)
-        self._dual_view: DualCameraView | None = None
-        self._dual_created_for_review = False  # True if we created dual view just for review
 
         # Recording mode state
         self._recording_view: RecordingModeView | None = None
         self._recording_mode_active: bool = False
-        self._widget_snapshot: list[tuple] = []  # [(widget, panel, stack_index, label)]
 
         # Frame buffers for recording
         self._frame_buffers: dict[str, FrameBuffer] = {}
+        # Pre-roll buffers for auto-trigger (always-recording, ~3s at 30fps)
+        self._preroll_buffers: dict[str, FrameBuffer] = {}
 
-        # --- Top row: 3 panels in a horizontal splitter ---
-        self._top_splitter = QSplitter(Qt.Horizontal)
-        self._top_splitter.setHandleWidth(3)
-        self._top_splitter.setStyleSheet(
-            "QSplitter::handle { background: #333; }"
-            "QSplitter::handle:hover { background: #555; }"
+        # --- Create 7 dock widgets ---
+        self._dock_lop = _make_dock("Line of Pressure", "dock_lop", self._pressure_line)
+        self._dock_camera = _make_dock("Camera", "dock_camera", self._camera_panel)
+        self._dock_trace = _make_dock("Pressure Trace", "dock_trace", self._pressure_trace)
+        self._dock_heatmap = _make_dock("Heat Map", "dock_heatmap", self._heat_map)
+        self._dock_balance = _make_dock("Balance", "dock_balance", self._balance_trace)
+        self._dock_pressure = _make_dock("Pressure", "dock_pressure", self._pressure_dist)
+        self._dock_launch = _make_dock("Launch Monitor", "dock_launch", self._launch_monitor)
+        self._dock_skeleton = _make_dock("Skeleton", "dock_skeleton", self._skeleton_view)
+
+        self._all_docks = [
+            self._dock_lop, self._dock_camera, self._dock_skeleton,
+            self._dock_trace,
+            self._dock_heatmap, self._dock_balance, self._dock_pressure,
+            self._dock_launch,
+        ]
+
+        # Data-only docks (everything except camera) — used for recording mode reparenting
+        self._data_docks: list[tuple[QDockWidget, QWidget, str]] = [
+            (self._dock_lop, self._pressure_line, "LoP"),
+            (self._dock_trace, self._pressure_trace, "Trace"),
+            (self._dock_heatmap, self._heat_map, "Heat"),
+            (self._dock_balance, self._balance_trace, "Balance"),
+            (self._dock_pressure, self._pressure_dist, "Pressure"),
+        ]
+
+        # Saved dock state for recording mode restore
+        self._saved_dock_state = None
+
+        # Apply default layout
+        self._apply_default_layout()
+
+        # Wire camera panel sidebar toggles to skeleton view
+        self._camera_panel.sidebar.skeleton_toggled.connect(
+            self._skeleton_view.set_skeleton_visible)
+        self._camera_panel.sidebar.com_toggled.connect(
+            self._skeleton_view.set_com_visible)
+
+        # Try restoring saved layout
+        saved = load_dashboard_layout()
+        if saved is not None:
+            self.restoreState(saved)
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
+
+    def _apply_default_layout(self) -> None:
+        """Set the default dock arrangement."""
+        # Top row: LoP | Camera | Skeleton | Trace
+        self.addDockWidget(Qt.TopDockWidgetArea, self._dock_lop)
+        self.addDockWidget(Qt.TopDockWidgetArea, self._dock_camera)
+        self.addDockWidget(Qt.TopDockWidgetArea, self._dock_skeleton)
+        self.addDockWidget(Qt.TopDockWidgetArea, self._dock_trace)
+        self.splitDockWidget(self._dock_lop, self._dock_camera, Qt.Horizontal)
+        self.splitDockWidget(self._dock_camera, self._dock_skeleton, Qt.Horizontal)
+        self.splitDockWidget(self._dock_skeleton, self._dock_trace, Qt.Horizontal)
+
+        # Bottom row: Heat Map (base) + Balance + Pressure + Launch Monitor (tabified)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self._dock_heatmap)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self._dock_balance)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self._dock_pressure)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self._dock_launch)
+        self.tabifyDockWidget(self._dock_heatmap, self._dock_balance)
+        self.tabifyDockWidget(self._dock_balance, self._dock_pressure)
+        self.tabifyDockWidget(self._dock_pressure, self._dock_launch)
+        # Raise Heat Map as the default visible tab
+        self._dock_heatmap.raise_()
+
+        # Set top row to ~65% height, bottom ~35%
+        self.resizeDocks(
+            [self._dock_lop, self._dock_heatmap],
+            [650, 350],
+            Qt.Vertical,
+        )
+        # Equalise top row widths
+        self.resizeDocks(
+            [self._dock_lop, self._dock_camera, self._dock_skeleton, self._dock_trace],
+            [250, 300, 250, 200],
+            Qt.Horizontal,
         )
 
-        # Left panel: Line of Pressure
-        self._left_panel = DashboardPanel("Line of Pressure")
-        self._left_panel.set_widget(self._pressure_line)
-        self._top_splitter.addWidget(self._left_panel)
-
-        # Center panel: Heat Map + camera tabs (tabbed)
-        self._center_panel = DashboardPanel("Visual")
-        self._center_panel.add_tab(self._heat_map, "Heat Map")
-        self._center_panel.enable_add_button()
-        self._center_panel.tab_add_requested.connect(self.camera_add_requested)
-        self._top_splitter.addWidget(self._center_panel)
-
-        # Right panel: Pressure Trace (CoP trail)
-        self._right_panel = DashboardPanel("Pressure Trace")
-        self._right_panel.set_widget(self._pressure_trace)
-        self._top_splitter.addWidget(self._right_panel)
-
-        self._top_splitter.setSizes([300, 400, 300])
-        for i in range(self._top_splitter.count()):
-            self._top_splitter.setCollapsible(i, False)
-
-        # --- Bottom row: tabbed analysis panel ---
-        self._bottom_panel = DashboardPanel("Analysis")
-        self._bottom_panel.add_tab(self._balance_trace, "Balance")
-        self._bottom_panel.add_tab(self._pressure_dist, "Pressure")
-        self._bottom_panel.add_tab(self._launch_monitor, "Launch Monitor")
-
-        # --- Vertical splitter: top (65%) / bottom (35%) ---
-        self._v_splitter = QSplitter(Qt.Vertical)
-        self._v_splitter.setHandleWidth(3)
-        self._v_splitter.setStyleSheet(
-            "QSplitter::handle { background: #333; }"
-            "QSplitter::handle:hover { background: #555; }"
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"QMainWindow {{ background: {t['panel_bg']}; }}"
+            f"QDockWidget {{"
+            f"  color: {t['text_muted']};"
+            f"  font-size: 11px;"
+            f"}}"
+            f"QDockWidget::title {{"
+            f"  background: {t['panel_bg']};"
+            f"  border: 1px solid {t['border']};"
+            f"  padding: 3px;"
+            f"}}"
         )
-        self._v_splitter.addWidget(self._top_splitter)
-        self._v_splitter.addWidget(self._bottom_panel)
-        self._v_splitter.setSizes([650, 350])
-        for i in range(self._v_splitter.count()):
-            self._v_splitter.setCollapsible(i, False)
 
-        self._layout.addWidget(self._v_splitter)
+    # --- Context menu: Panel visibility + Reset Layout ---
+
+    def contextMenuEvent(self, event) -> None:
+        t = theme.current_theme()
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            f"QMenu {{ background: {t['surface']}; color: {t['text']}; border: 1px solid {t['border']}; }}"
+            f"QMenu::item:selected {{ background: {t['button_active']}; }}"
+        )
+
+        # Checkable toggle for each dock panel
+        panels_menu = menu.addMenu("Panels")
+        panels_menu.setStyleSheet(menu.styleSheet())
+        for dock in self._all_docks:
+            action = panels_menu.addAction(dock.windowTitle())
+            action.setCheckable(True)
+            action.setChecked(dock.isVisible())
+            action.toggled.connect(dock.setVisible)
+
+        menu.addSeparator()
+        reset_action = QAction("Reset Layout", self)
+        reset_action.triggered.connect(self.reset_layout)
+        menu.addAction(reset_action)
+        menu.exec_(event.globalPos())
+
+    # --- Layout persistence ---
+
+    def save_layout(self) -> None:
+        """Save the current dock layout to disk."""
+        save_dashboard_layout(self.saveState())
+
+    def reset_layout(self) -> None:
+        """Delete saved layout and reapply the default arrangement."""
+        delete_dashboard_layout()
+        # Un-float, remove, and re-dock everything
+        for dock in self._all_docks:
+            dock.setFloating(False)
+            self.removeDockWidget(dock)
+        self._apply_default_layout()
+        # Ensure all are visible
+        for dock in self._all_docks:
+            dock.setVisible(True)
+
+    # --- Camera panel property ---
+
+    @property
+    def camera_panel(self) -> CameraPanel:
+        return self._camera_panel
 
     # --- Multi-camera tab management ---
 
     def add_camera_tab(self, camera_id: str, label: str) -> CameraTabWidget:
-        """Add a new camera tab to the center panel. Returns the widget."""
+        """Add a new camera tab to the camera panel. Returns the widget."""
         tab = CameraTabWidget(camera_id=camera_id)
         self._camera_tabs[camera_id] = tab
-
-        if len(self._camera_tabs) >= 2 and self._dual_view is None:
-            self._enter_dual_mode()
-        elif self._dual_view is not None:
-            self._dual_view.add_camera(camera_id, tab)
-        else:
-            self._center_panel.add_tab(tab, label)
-
+        self._camera_panel.add_camera(camera_id, tab)
         return tab
 
     def remove_camera_tab(self, camera_id: str) -> None:
-        """Remove a camera tab from the center panel."""
+        """Remove a camera tab."""
         tab = self._camera_tabs.pop(camera_id, None)
         if tab is None:
             return
-
         # Remove frame buffer
         self._frame_buffers.pop(camera_id, None)
-
-        if self._dual_view is not None:
-            self._dual_view.remove_camera(camera_id)
-            # Drop below 2 cameras — exit dual mode
-            if len(self._camera_tabs) < 2:
-                self._exit_dual_mode()
-        else:
-            self._center_panel.remove_tab(tab)
-
+        self._camera_panel.remove_camera(camera_id)
         tab.deleteLater()
 
     def get_camera_tab(self, camera_id: str) -> CameraTabWidget | None:
         return self._camera_tabs.get(camera_id)
-
-    # --- Dual camera mode ---
-
-    def _enter_dual_mode(self) -> None:
-        """Move all camera tabs from the center panel into a DualCameraView."""
-        self._dual_view = DualCameraView()
-        for cam_id, tab in self._camera_tabs.items():
-            # Remove from center panel (if it's there) without deleting
-            self._center_panel.remove_tab(tab)
-            self._dual_view.add_camera(cam_id, tab)
-        self._center_panel.set_body_widget(self._dual_view)
-
-    def _exit_dual_mode(self) -> None:
-        """Restore remaining camera tabs back to the center panel as mini-tabs."""
-        if self._dual_view is None:
-            return
-        # Pull cameras out of dual view
-        for cam_id in list(self._dual_view.camera_ids):
-            self._dual_view.remove_camera(cam_id)
-        self._center_panel.restore_tabs()
-        self._dual_view.deleteLater()
-        self._dual_view = None
-        # Re-add remaining tabs to center panel
-        for cam_id, tab in self._camera_tabs.items():
-            self._center_panel.add_tab(tab, cam_id)
-
-    @property
-    def dual_view(self) -> DualCameraView | None:
-        return self._dual_view
 
     # --- Frame buffering ---
 
@@ -196,14 +328,47 @@ class DashboardContainer(QWidget):
         buf = self._frame_buffers.get(camera_id)
         if buf is not None:
             buf.push(image, time.monotonic(), landmarks, world_landmarks)
+        # Also push to pre-roll buffer if active
+        pr = self._preroll_buffers.get(camera_id)
+        if pr is not None:
+            pr.push(image, time.monotonic(), landmarks, world_landmarks)
+
+    # --- Pre-roll buffering (for auto-trigger) ---
+
+    def start_preroll_buffering(self) -> None:
+        """Create always-recording FrameBuffers (~3 s at 30 fps) for all cameras."""
+        for cam_id in self._camera_tabs:
+            buf = FrameBuffer(capacity=90)
+            buf.start_recording()
+            self._preroll_buffers[cam_id] = buf
+
+    def stop_preroll_buffering(self) -> None:
+        """Stop and discard all pre-roll buffers."""
+        for buf in self._preroll_buffers.values():
+            buf.stop_recording()
+        self._preroll_buffers.clear()
+
+    def snapshot_preroll(self) -> dict[str, list]:
+        """Return current pre-roll contents without stopping the buffers."""
+        result = {}
+        for cam_id, buf in self._preroll_buffers.items():
+            result[cam_id] = list(buf._buffer)
+        return result
+
+    def inject_preroll_into_buffers(self, preroll: dict[str, list]) -> None:
+        """Prepend pre-roll frames into active recording buffers."""
+        for cam_id, frames in preroll.items():
+            buf = self._frame_buffers.get(cam_id)
+            if buf is not None:
+                buf.prepend_preroll(frames)
 
     # --- Recording indicator ---
 
     def set_recording_indicator(self, active: bool) -> None:
         if self._recording_view is not None:
             self._recording_view.set_recording(active)
-        elif self._dual_view is not None:
-            self._dual_view.set_recording(active)
+        else:
+            self._camera_panel.set_recording(active)
 
     # --- Recording mode ---
 
@@ -211,42 +376,39 @@ class DashboardContainer(QWidget):
         """Switch to dedicated recording-mode layout."""
         self._recording_mode_active = True
 
-        # Snapshot data widget positions for later restoration
-        # Each entry: (widget, panel, stack_index, label)
-        self._widget_snapshot = [
-            (self._pressure_line, self._left_panel, 0, "LoP"),
-            (self._pressure_trace, self._right_panel, 0, "Trace"),
-            (self._heat_map, self._center_panel, 0, "Heat"),
-            (self._balance_trace, self._bottom_panel, 0, "Balance"),
-            (self._pressure_dist, self._bottom_panel, 1, "Pressure"),
-        ]
+        # Save current dock state for restoration
+        self._saved_dock_state = self.saveState()
 
         # Create recording mode view
         self._recording_view = RecordingModeView()
+        self._recording_view.start_recording_requested.connect(
+            self.start_recording_requested)
+        self._recording_view.stop_recording_requested.connect(
+            self.stop_recording_requested)
+        self._recording_view.exit_setup_requested.connect(
+            self.exit_setup_requested)
 
-        # Reparent cameras
-        if self._dual_view is not None:
-            for cam_id in list(self._dual_view.camera_ids):
-                w = self._dual_view.remove_camera(cam_id)
-                if w is not None:
-                    self._recording_view.add_camera(cam_id, w)
-            # Tear down dual view
-            self._center_panel.restore_tabs()
-            self._dual_view.deleteLater()
-            self._dual_view = None
-        else:
-            for cam_id, tab in self._camera_tabs.items():
-                self._center_panel.remove_tab(tab)
-                self._recording_view.add_camera(cam_id, tab)
+        # Reparent cameras from CameraPanel to RecordingModeView
+        for cam_id in list(self._camera_panel.camera_ids):
+            w = self._camera_panel.remove_camera(cam_id)
+            if w is not None:
+                self._recording_view.add_camera(cam_id, w)
 
-        # Reparent data widgets from dashboard panels to recording view
-        for widget, panel, _idx, label in self._widget_snapshot:
-            panel._stack.removeWidget(widget)
+        # Reparent data widgets from docks to recording view
+        for dock, widget, label in self._data_docks:
+            dock.setWidget(None)
             self._recording_view.add_data_widget(label, widget)
 
-        # Hide dashboard, show recording view
-        self._v_splitter.hide()
-        self._layout.addWidget(self._recording_view)
+        # Hide all docks
+        for dock in self._all_docks:
+            dock.hide()
+
+        # Set recording view as central widget
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self._recording_view)
+        self.setCentralWidget(container)
 
         return self._recording_view
 
@@ -256,29 +418,33 @@ class DashboardContainer(QWidget):
             return
         self._recording_mode_active = False
 
-        # Remove data widgets from recording view, restore to panels in index order
-        for widget, panel, idx, _label in self._widget_snapshot:
+        # Remove data widgets from recording view, restore to their docks
+        for dock, widget, _label in self._data_docks:
             self._recording_view.remove_data_widget(widget)
-            panel._stack.insertWidget(idx, widget)
+            dock.setWidget(widget)
             widget.show()
-        self._widget_snapshot.clear()
 
-        # Remove cameras from recording view
+        # Remove cameras from recording view, restore to camera panel
         for cam_id in list(self._recording_view.camera_ids):
-            self._recording_view.remove_camera(cam_id)
+            w = self._recording_view.remove_camera(cam_id)
+            if w is not None:
+                self._camera_panel.add_camera(cam_id, w)
 
-        # Restore cameras to dashboard
-        if len(self._camera_tabs) >= 2:
-            self._enter_dual_mode()
-        else:
-            for cam_id, tab in self._camera_tabs.items():
-                self._center_panel.add_tab(tab, cam_id)
+        # Reset central widget to minimal placeholder
+        placeholder = QWidget()
+        placeholder.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.setCentralWidget(placeholder)
 
-        # Tear down recording view, show dashboard
-        self._layout.removeWidget(self._recording_view)
+        # Tear down recording view
         self._recording_view.deleteLater()
         self._recording_view = None
-        self._v_splitter.show()
+
+        # Show all docks and restore saved state
+        for dock in self._all_docks:
+            dock.show()
+        if self._saved_dock_state is not None:
+            self.restoreState(self._saved_dock_state)
+            self._saved_dock_state = None
 
     @property
     def recording_view(self) -> RecordingModeView | None:
@@ -294,30 +460,19 @@ class DashboardContainer(QWidget):
         if self._recording_view is not None:
             self._recording_view.enter_review(total_frames)
             return
-        # Create dual view for review if one doesn't exist yet (single camera)
-        if self._dual_view is None and self._camera_tabs:
-            self._enter_dual_mode()
-            self._dual_created_for_review = True
-        if self._dual_view is not None:
-            self._dual_view.enter_review(total_frames)
+        self._camera_panel.enter_review(total_frames)
 
     def exit_review(self) -> None:
         if self._recording_view is not None:
             self._recording_view.exit_review()
             return
-        if self._dual_view is not None:
-            self._dual_view.exit_review()
-        # If we created dual view just for review (single camera), tear it down
-        if self._dual_created_for_review:
-            self._dual_created_for_review = False
-            if len(self._camera_tabs) < 2:
-                self._exit_dual_mode()
+        self._camera_panel.exit_review()
 
     def show_review_frame(self, camera_id: str, image, landmarks=None) -> None:
         """Route a ReviewFrame to the correct CameraTabWidget."""
         tab = self._camera_tabs.get(camera_id)
         if tab is not None:
-            tab.show_playback_frame(image)
+            tab.show_playback_frame(image, landmarks=landmarks)
 
     # --- Public API (identical to VisualizationTabs) ---
 
@@ -330,10 +485,13 @@ class DashboardContainer(QWidget):
         self._pressure_line.update(sample)
 
     def update_camera(self, camera_id: str, pose_frame, pose_result=None) -> None:
-        """Route a frame to the correct camera tab."""
+        """Route a frame to the correct camera tab and skeleton view."""
         tab = self._camera_tabs.get(camera_id)
         if tab is not None:
             tab.update_frame(pose_frame, pose_result)
+        # Forward landmarks to skeleton-only view
+        if pose_frame.landmarks:
+            self._skeleton_view.update_pose(pose_frame.landmarks, pose_result)
 
     def show_playback_video_frame(self, frame_bgr) -> None:
         """Show playback frame on the first camera tab if available."""

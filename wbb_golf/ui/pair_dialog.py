@@ -10,6 +10,8 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
 
+from . import theme
+
 
 class PairDialog(QDialog):
     """Dialog that computes and displays the Bluetooth PIN for pairing."""
@@ -18,23 +20,6 @@ class PairDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Pair Wii Balance Board")
         self.setMinimumWidth(520)
-        self.setStyleSheet(
-            "QDialog { background: #1a1a2e; color: white; }"
-            "QLabel { color: white; }"
-            "QGroupBox { color: white; border: 1px solid #3a3a5c;"
-            "  border-radius: 6px; margin-top: 8px; padding-top: 12px; }"
-            "QGroupBox::title { subcontrol-origin: margin;"
-            "  subcontrol-position: top left; padding: 0 6px; }"
-            "QPushButton {"
-            "  background: #3a3a5c; color: white; border: none;"
-            "  padding: 8px 16px; border-radius: 4px;"
-            "}"
-            "QPushButton:hover { background: #4a4a6c; }"
-            "QLineEdit {"
-            "  background: #2a2a4e; color: white; border: 1px solid #3a3a5c;"
-            "  border-radius: 4px; padding: 4px 8px;"
-            "}"
-        )
 
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
@@ -104,12 +89,9 @@ class PairDialog(QDialog):
         # --- Action buttons ---
         btn_layout = QHBoxLayout()
 
-        bt_settings_btn = QPushButton("Open Bluetooth Settings")
-        bt_settings_btn.setStyleSheet(
-            "background: #2266aa; padding: 10px 20px; font-weight: bold;"
-        )
-        bt_settings_btn.clicked.connect(self._open_bt_settings)
-        btn_layout.addWidget(bt_settings_btn)
+        self._bt_settings_btn = QPushButton("Open Bluetooth Settings")
+        self._bt_settings_btn.clicked.connect(self._open_bt_settings)
+        btn_layout.addWidget(self._bt_settings_btn)
 
         btn_layout.addStretch()
 
@@ -119,8 +101,35 @@ class PairDialog(QDialog):
 
         layout.addLayout(btn_layout)
 
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
+
         # --- Auto-detect MAC on open ---
         self._detect_mac()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"QDialog {{ background: {t['dialog_bg']}; color: {t['text']}; }}"
+            f"QLabel {{ color: {t['text']}; }}"
+            f"QGroupBox {{ color: {t['text']}; border: 1px solid {t['border']};"
+            f"  border-radius: 6px; margin-top: 8px; padding-top: 12px; }}"
+            f"QGroupBox::title {{ subcontrol-origin: margin;"
+            f"  subcontrol-position: top left; padding: 0 6px; }}"
+            f"QPushButton {{"
+            f"  background: {t['button_bg']}; color: {t['text']}; border: none;"
+            f"  padding: 8px 16px; border-radius: 4px;"
+            f"}}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+            f"QLineEdit {{"
+            f"  background: {t['input_bg']}; color: {t['text']}; border: 1px solid {t['border']};"
+            f"  border-radius: 4px; padding: 4px 8px;"
+            f"}}"
+        )
+        self._bt_settings_btn.setStyleSheet(
+            f"background: #2266aa; color: white; padding: 10px 20px; font-weight: bold;"
+        )
+        self._mac_info.setStyleSheet(f"color: {t['text_muted']}; font-size: 11px;")
 
     def _set_pin(self, mac_hex: str) -> None:
         """Compute and display the PIN for the given MAC."""

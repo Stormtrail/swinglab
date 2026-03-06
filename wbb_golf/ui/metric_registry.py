@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
+from . import theme
+
 
 @dataclass(frozen=True)
 class MetricDef:
@@ -67,12 +69,13 @@ def _fmt_phase(v: object) -> str:
     return str(v)
 
 
-def _const_color(c: str) -> Callable[[object], str]:
-    """Return a constant color regardless of value."""
+def _const_color(c: str | None) -> Callable[[object], str]:
+    """Return a constant color regardless of value. None means theme text color."""
     def _inner(v: object) -> str:
+        color = c if c is not None else theme.current_theme()["text"]
         if v is None:
-            return "white"
-        return c
+            return theme.current_theme()["text"]
+        return color
     return _inner
 
 
@@ -84,11 +87,11 @@ def _threshold_color(thresholds: list[tuple[float, str]], default: str) -> Calla
     """
     def _inner(v: object) -> str:
         if v is None:
-            return "white"
+            return theme.current_theme()["text"]
         try:
             val = float(v)
         except (TypeError, ValueError):
-            return "white"
+            return theme.current_theme()["text"]
         for limit, color in thresholds:
             if val < limit:
                 return color
@@ -100,11 +103,11 @@ def _abs_threshold_color(thresholds: list[tuple[float, str]], default: str) -> C
     """Like _threshold_color but uses abs(value)."""
     def _inner(v: object) -> str:
         if v is None:
-            return "white"
+            return theme.current_theme()["text"]
         try:
             val = abs(float(v))
         except (TypeError, ValueError):
-            return "white"
+            return theme.current_theme()["text"]
         for limit, color in thresholds:
             if val < limit:
                 return color
@@ -120,9 +123,9 @@ def _build_registry() -> dict[str, MetricDef]:
     defs: list[MetricDef] = [
         # ---- Force Plate ----
         MetricDef("total_kg", "Weight (kg)", "Force Plate",
-                  _fmt(".1f"), _const_color("white")),
+                  _fmt(".1f"), _const_color(None)),
         MetricDef("balance_lr", "L / R (%)", "Force Plate",
-                  _fmt_balance, _const_color("white")),
+                  _fmt_balance, _const_color(None)),
         MetricDef("phase", "Phase", "Force Plate",
                   _fmt_phase, _const_color("#00cc66"), width=150),
         MetricDef("cop_speed", "CoP Speed", "Force Plate",
@@ -135,29 +138,29 @@ def _build_registry() -> dict[str, MetricDef]:
                   _fmt_suffix(".2f", "x"),
                   _threshold_color([(1.2, "#00cc66"), (1.5, "#cccc00")], "#cc3333")),
         MetricDef("pct_left", "Left %", "Force Plate",
-                  _fmt(".0f"), _const_color("white")),
+                  _fmt(".0f"), _const_color(None)),
         MetricDef("pct_right", "Right %", "Force Plate",
-                  _fmt(".0f"), _const_color("white")),
+                  _fmt(".0f"), _const_color(None)),
         MetricDef("pct_front", "Front %", "Force Plate",
-                  _fmt(".0f"), _const_color("white")),
+                  _fmt(".0f"), _const_color(None)),
         MetricDef("pct_back", "Back %", "Force Plate",
-                  _fmt(".0f"), _const_color("white")),
+                  _fmt(".0f"), _const_color(None)),
         MetricDef("cop_x", "CoP X (mm)", "Force Plate",
-                  _fmt(".1f"), _const_color("white")),
+                  _fmt(".1f"), _const_color(None)),
         MetricDef("cop_y", "CoP Y (mm)", "Force Plate",
-                  _fmt(".1f"), _const_color("white")),
+                  _fmt(".1f"), _const_color(None)),
         MetricDef("left_kg", "Left (kg)", "Force Plate",
-                  _fmt(".1f"), _const_color("white")),
+                  _fmt(".1f"), _const_color(None)),
         MetricDef("right_kg", "Right (kg)", "Force Plate",
-                  _fmt(".1f"), _const_color("white")),
+                  _fmt(".1f"), _const_color(None)),
         MetricDef("velocity_dx", "Vel dX", "Force Plate",
-                  _fmt(".0f"), _const_color("white")),
+                  _fmt(".0f"), _const_color(None)),
         MetricDef("velocity_dy", "Vel dY", "Force Plate",
-                  _fmt(".0f"), _const_color("white")),
+                  _fmt(".0f"), _const_color(None)),
         MetricDef("comp_angle", "Comp Angle", "Force Plate",
-                  _fmt_suffix(".0f", "\u00b0"), _const_color("white")),
+                  _fmt_suffix(".0f", "\u00b0"), _const_color(None)),
         MetricDef("stance_width", "Stance (mm)", "Force Plate",
-                  _fmt(".0f"), _const_color("white")),
+                  _fmt(".0f"), _const_color(None)),
 
         # ---- Nova Ball ----
         MetricDef("ball_speed", "Ball (mph)", "Nova Ball",

@@ -11,6 +11,7 @@ from PyQt5.QtCore import Qt, QPointF
 from wbb_golf.camera.annotations import (
     Annotation, AnnotationStore, DrawTool, NormPoint,
 )
+from wbb_golf.ui import theme
 
 
 def compute_video_rect(
@@ -92,11 +93,12 @@ class VideoCanvas(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
 
         # Fill background
-        painter.fillRect(self.rect(), QColor(0, 0, 0))
+        t = theme.current_theme()
+        painter.fillRect(self.rect(), QColor(t["canvas_bg"]))
 
         if self._pixmap is None:
             # Placeholder text
-            painter.setPen(QColor(128, 128, 128))
+            painter.setPen(QColor(t["text_placeholder"]))
             painter.drawText(self.rect(), Qt.AlignCenter,
                              "Camera inactive \u2014 click Camera to start")
             painter.end()

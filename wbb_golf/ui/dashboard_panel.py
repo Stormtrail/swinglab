@@ -6,6 +6,8 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, pyqtSignal
 
+from . import theme
+
 
 class DashboardPanel(QFrame):
     """Bordered tile container with optional mini-tab switching."""
@@ -15,13 +17,6 @@ class DashboardPanel(QFrame):
     def __init__(self, title: str = "", parent=None):
         super().__init__(parent)
         self.setFrameShape(QFrame.StyledPanel)
-        self.setStyleSheet(
-            "DashboardPanel {"
-            "  background: #252540;"
-            "  border: 1px solid #3a3a5c;"
-            "  border-radius: 6px;"
-            "}"
-        )
         self.setMinimumSize(200, 150)
 
         self._layout = QVBoxLayout(self)
@@ -33,9 +28,6 @@ class DashboardPanel(QFrame):
         header.setContentsMargins(0, 0, 0, 0)
 
         self._title_label = QLabel(title)
-        self._title_label.setStyleSheet(
-            "font-size: 11px; color: #888; border: none; background: transparent;"
-        )
         header.addWidget(self._title_label)
         header.addStretch()
 
@@ -47,10 +39,13 @@ class DashboardPanel(QFrame):
 
         # Body: single widget or stacked widget for tabs
         self._stack = QStackedWidget()
-        self._stack.setStyleSheet("border: none; background: transparent;")
+        self._stack.setStyleSheet("QStackedWidget { border: none; background: transparent; }")
         self._layout.addWidget(self._stack, stretch=1)
 
         self._tab_buttons: list[QPushButton] = []
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     def set_widget(self, widget: QWidget) -> None:
         """Set a single content widget (no tabs)."""
@@ -62,21 +57,13 @@ class DashboardPanel(QFrame):
         self._stack.addWidget(widget)
 
         btn = QPushButton(label)
-        btn.setStyleSheet(
-            "QPushButton {"
-            "  padding: 3px 8px; font-size: 10px; border: none;"
-            "  background: transparent; color: #888; border-radius: 3px;"
-            "}"
-            "QPushButton:hover { background: #3a3a5c; color: white; }"
-        )
         btn.setCursor(Qt.PointingHandCursor)
         btn.clicked.connect(lambda checked, i=index: self._on_tab_clicked(i))
         self._tab_button_layout.addWidget(btn)
         self._tab_buttons.append(btn)
 
-        # Highlight the first tab by default
-        if index == 0:
-            self._highlight_tab(0)
+        # Style all tab buttons (active + inactive)
+        self._highlight_tab(self._stack.currentIndex())
 
     def _on_tab_clicked(self, index: int) -> None:
         self._stack.setCurrentIndex(index)
@@ -85,13 +72,6 @@ class DashboardPanel(QFrame):
     def enable_add_button(self) -> None:
         """Add a '+' button to the tab button row that emits tab_add_requested."""
         btn = QPushButton("+")
-        btn.setStyleSheet(
-            "QPushButton {"
-            "  padding: 3px 8px; font-size: 10px; border: none;"
-            "  background: transparent; color: #888; border-radius: 3px;"
-            "}"
-            "QPushButton:hover { background: #3a3a5c; color: white; }"
-        )
         btn.setCursor(Qt.PointingHandCursor)
         btn.setToolTip("Add camera")
         btn.clicked.connect(self.tab_add_requested)
@@ -151,19 +131,47 @@ class DashboardPanel(QFrame):
         self._title_label.show()
 
     def _highlight_tab(self, active_index: int) -> None:
+        t = theme.current_theme()
         for i, btn in enumerate(self._tab_buttons):
             if i == active_index:
                 btn.setStyleSheet(
-                    "QPushButton {"
-                    "  padding: 3px 8px; font-size: 10px; border: none;"
-                    "  background: #4a4a6c; color: white; border-radius: 3px;"
-                    "}"
+                    f"QPushButton {{"
+                    f"  padding: 3px 8px; font-size: 10px; border: none;"
+                    f"  background: {t['button_active']}; color: {t['text']}; border-radius: 3px;"
+                    f"}}"
                 )
             else:
                 btn.setStyleSheet(
-                    "QPushButton {"
-                    "  padding: 3px 8px; font-size: 10px; border: none;"
-                    "  background: transparent; color: #888; border-radius: 3px;"
-                    "}"
-                    "QPushButton:hover { background: #3a3a5c; color: white; }"
+                    f"QPushButton {{"
+                    f"  padding: 3px 8px; font-size: 10px; border: none;"
+                    f"  background: transparent; color: {t['text_muted']}; border-radius: 3px;"
+                    f"}}"
+                    f"QPushButton:hover {{ background: {t['button_bg']}; color: {t['text']}; }}"
                 )
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"DashboardPanel {{"
+            f"  background: {t['panel_bg']};"
+            f"  border: 1px solid {t['border']};"
+            f"  border-radius: 6px;"
+            f"}}"
+        )
+        self._title_label.setStyleSheet(
+            f"font-size: 11px; color: {t['text_muted']}; border: none; background: transparent;"
+        )
+        self._stack.setStyleSheet("QStackedWidget { border: none; background: transparent; }")
+        # Re-apply add button style if present
+        if hasattr(self, "_add_button"):
+            self._add_button.setStyleSheet(
+                f"QPushButton {{"
+                f"  padding: 3px 8px; font-size: 10px; border: none;"
+                f"  background: transparent; color: {t['text_muted']}; border-radius: 3px;"
+                f"}}"
+                f"QPushButton:hover {{ background: {t['button_bg']}; color: {t['text']}; }}"
+            )
+        # Re-highlight active tab
+        active = self._stack.currentIndex()
+        if self._tab_buttons:
+            self._highlight_tab(active)

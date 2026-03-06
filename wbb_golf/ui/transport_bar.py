@@ -5,6 +5,8 @@ from __future__ import annotations
 from PyQt5.QtWidgets import QWidget, QHBoxLayout, QPushButton, QSlider, QLabel
 from PyQt5.QtCore import Qt, pyqtSignal
 
+from . import theme
+
 
 class TransportBar(QWidget):
     """36 px fixed-height dark-themed transport control bar."""
@@ -19,15 +21,6 @@ class TransportBar(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFixedHeight(36)
-        self.setStyleSheet(
-            "TransportBar { background: #1e1e3a; border-top: 1px solid #3a3a5c; }"
-            "QPushButton {"
-            "  background: #3a3a5c; color: white; border: none;"
-            "  padding: 4px 10px; border-radius: 3px; font-size: 11px;"
-            "}"
-            "QPushButton:hover { background: #4a4a6c; }"
-            "QLabel { color: #ccc; font-size: 11px; border: none; background: transparent; }"
-        )
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 2, 6, 2)
@@ -41,7 +34,6 @@ class TransportBar(QWidget):
 
         # Separator
         sep = QLabel("|")
-        sep.setStyleSheet("color: #555; border: none; background: transparent;")
         layout.addWidget(sep)
 
         # Step backward
@@ -66,16 +58,6 @@ class TransportBar(QWidget):
         self._slider = QSlider(Qt.Horizontal)
         self._slider.setMinimum(0)
         self._slider.setMaximum(0)
-        self._slider.setStyleSheet(
-            "QSlider::groove:horizontal {"
-            "  background: #2a2a4a; height: 6px; border-radius: 3px;"
-            "}"
-            "QSlider::handle:horizontal {"
-            "  background: #7070a0; width: 12px; margin: -4px 0;"
-            "  border-radius: 6px;"
-            "}"
-            "QSlider::sub-page:horizontal { background: #5a5a8c; border-radius: 3px; }"
-        )
         self._slider.sliderMoved.connect(self._on_slider_moved)
         layout.addWidget(self._slider, stretch=1)
 
@@ -98,6 +80,9 @@ class TransportBar(QWidget):
 
         self._fps = 30.0
         self._suppress_slider = False
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
 
     # -- public API -----------------------------------------------------------
 
@@ -132,3 +117,25 @@ class TransportBar(QWidget):
         label = f"{speed:g}x"
         self._speed_btn.setText(label)
         self.speed_changed.emit(speed)
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"TransportBar {{ background: {t['sidebar_bg']}; border-top: 1px solid {t['border']}; }}"
+            f"QPushButton {{"
+            f"  background: {t['button_bg']}; color: {t['text']}; border: none;"
+            f"  padding: 4px 10px; border-radius: 3px; font-size: 11px;"
+            f"}}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+            f"QLabel {{ color: {t['text_secondary']}; font-size: 11px; border: none; background: transparent; }}"
+        )
+        self._slider.setStyleSheet(
+            f"QSlider::groove:horizontal {{"
+            f"  background: {t['input_bg']}; height: 6px; border-radius: 3px;"
+            f"}}"
+            f"QSlider::handle:horizontal {{"
+            f"  background: {t['brand_color']}; width: 12px; margin: -4px 0;"
+            f"  border-radius: 6px;"
+            f"}}"
+            f"QSlider::sub-page:horizontal {{ background: {t['accent']}; border-radius: 3px; }}"
+        )

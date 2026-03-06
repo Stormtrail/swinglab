@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QPushButton,
-    QStackedWidget,
+    QStackedWidget, QLabel,
 )
 from PyQt5.QtCore import Qt, pyqtSignal
 
@@ -12,6 +12,7 @@ from .camera_tab import CameraTabWidget
 from .overlay_sidebar import OverlaySidebar
 from .transport_bar import TransportBar
 from .recording_indicator import RecordingIndicator
+from . import theme
 
 
 class _DataSelectorPanel(QWidget):
@@ -43,13 +44,6 @@ class _DataSelectorPanel(QWidget):
 
         btn = QPushButton(label)
         btn.setCursor(Qt.PointingHandCursor)
-        btn.setStyleSheet(
-            "QPushButton {"
-            "  padding: 4px 8px; font-size: 10px; border: none;"
-            "  background: transparent; color: #888; border-radius: 3px;"
-            "}"
-            "QPushButton:hover { background: #3a3a5c; color: white; }"
-        )
         btn.clicked.connect(lambda checked, i=index: self._select(i))
         self._button_row.addWidget(btn)
         self._buttons.append(btn)
@@ -85,21 +79,22 @@ class _DataSelectorPanel(QWidget):
         self._highlight(index)
 
     def _highlight(self, active: int) -> None:
+        t = theme.current_theme()
         for i, btn in enumerate(self._buttons):
             if i == active:
                 btn.setStyleSheet(
-                    "QPushButton {"
-                    "  padding: 4px 8px; font-size: 10px; border: none;"
-                    "  background: #4a4a6c; color: white; border-radius: 3px;"
-                    "}"
+                    f"QPushButton {{"
+                    f"  padding: 4px 8px; font-size: 10px; border: none;"
+                    f"  background: {t['button_active']}; color: {t['text']}; border-radius: 3px;"
+                    f"}}"
                 )
             else:
                 btn.setStyleSheet(
-                    "QPushButton {"
-                    "  padding: 4px 8px; font-size: 10px; border: none;"
-                    "  background: transparent; color: #888; border-radius: 3px;"
-                    "}"
-                    "QPushButton:hover { background: #3a3a5c; color: white; }"
+                    f"QPushButton {{"
+                    f"  padding: 4px 8px; font-size: 10px; border: none;"
+                    f"  background: transparent; color: {t['text_muted']}; border-radius: 3px;"
+                    f"}}"
+                    f"QPushButton:hover {{ background: {t['button_bg']}; color: {t['text']}; }}"
                 )
 
 
@@ -107,11 +102,15 @@ class RecordingModeView(QWidget):
     """Full-window recording mode: sidebar + cameras + data panel + transport."""
 
     exit_review_requested = pyqtSignal()
+    start_recording_requested = pyqtSignal()
+    stop_recording_requested = pyqtSignal()
+    exit_setup_requested = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
 
         self._cameras: dict[str, CameraTabWidget] = {}
+        self._is_recording = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -128,25 +127,14 @@ class RecordingModeView(QWidget):
         # Main splitter: cameras (65%) | data panel (35%)
         self._main_splitter = QSplitter(Qt.Horizontal)
         self._main_splitter.setHandleWidth(3)
-        self._main_splitter.setStyleSheet(
-            "QSplitter::handle { background: #333; }"
-            "QSplitter::handle:hover { background: #555; }"
-        )
 
         # Camera splitter (1-2 cameras side by side)
         self._camera_splitter = QSplitter(Qt.Horizontal)
         self._camera_splitter.setHandleWidth(3)
-        self._camera_splitter.setStyleSheet(
-            "QSplitter::handle { background: #333; }"
-            "QSplitter::handle:hover { background: #555; }"
-        )
         self._main_splitter.addWidget(self._camera_splitter)
 
         # Data selector panel
         self._data_panel = _DataSelectorPanel()
-        self._data_panel.setStyleSheet(
-            "background: #252540; border-left: 1px solid #3a3a5c;"
-        )
         self._main_splitter.addWidget(self._data_panel)
 
         self._main_splitter.setSizes([650, 350])
@@ -159,6 +147,43 @@ class RecordingModeView(QWidget):
         # Recording indicator (floating overlay)
         self._rec_indicator = RecordingIndicator(self)
 
+        # --- Setup bar (Start Recording / Exit) ---
+        self._setup_bar = QWidget()
+        self._setup_bar.setFixedHeight(44)
+        sb_layout = QHBoxLayout(self._setup_bar)
+        sb_layout.setContentsMargins(8, 4, 8, 4)
+        sb_layout.setSpacing(8)
+
+        sb_layout.addStretch()
+
+        # Auto-trigger status label (between stretch and Exit)
+        self._auto_status = QLabel("")
+        self._auto_status.setStyleSheet(
+            "color: #00cc66; font-weight: bold; font-size: 12px;"
+        )
+        self._auto_status.hide()
+        sb_layout.addWidget(self._auto_status)
+
+        self._exit_btn = QPushButton("Exit")
+        self._exit_btn.setCursor(Qt.PointingHandCursor)
+        self._exit_btn.clicked.connect(self.exit_setup_requested.emit)
+        sb_layout.addWidget(self._exit_btn)
+
+        self._start_stop_btn = QPushButton("Start Recording")
+        self._start_stop_btn.setCursor(Qt.PointingHandCursor)
+        self._start_stop_btn.setStyleSheet(
+            "QPushButton { background: #cc3333; color: white; border: none;"
+            " padding: 6px 18px; border-radius: 4px; font-weight: bold;"
+            " font-size: 12px; }"
+            "QPushButton:hover { background: #dd4444; }"
+        )
+        self._start_stop_btn.clicked.connect(self._on_start_stop_clicked)
+        sb_layout.addWidget(self._start_stop_btn)
+
+        sb_layout.addStretch()
+
+        root.addWidget(self._setup_bar)
+
         # Transport bar (hidden in live/recording mode, shown in review)
         self._transport = TransportBar()
         self._transport.hide()
@@ -169,6 +194,28 @@ class RecordingModeView(QWidget):
         self._sidebar.skeleton_toggled.connect(self._on_skeleton_toggled)
         self._sidebar.com_toggled.connect(self._on_com_toggled)
         self._sidebar.angles_toggled.connect(self._on_angles_toggled)
+        self._sidebar.trail_toggled.connect(self._on_trail_toggled)
+
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        splitter_ss = (
+            f"QSplitter::handle {{ background: {t['splitter']}; }}"
+            f"QSplitter::handle:hover {{ background: {t['splitter_hover']}; }}"
+        )
+        self._main_splitter.setStyleSheet(splitter_ss)
+        self._camera_splitter.setStyleSheet(splitter_ss)
+        self._data_panel.setStyleSheet(
+            f"background: {t['panel_bg']}; border-left: 1px solid {t['border']};"
+        )
+        self._setup_bar.setStyleSheet(f"background: {t['toolbar_bg']};")
+        self._exit_btn.setStyleSheet(
+            f"QPushButton {{ background: {t['button_bg']}; color: {t['text']}; border: none;"
+            f" padding: 6px 18px; border-radius: 4px; font-size: 12px; }}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+        )
 
     # -- camera management ----------------------------------------------------
 
@@ -202,6 +249,66 @@ class RecordingModeView(QWidget):
     def remove_data_widget(self, widget: QWidget) -> None:
         self._data_panel.remove_widget(widget)
 
+    # -- setup bar controls ---------------------------------------------------
+
+    def _on_start_stop_clicked(self) -> None:
+        if self._is_recording:
+            self.stop_recording_requested.emit()
+        else:
+            self.start_recording_requested.emit()
+
+    def set_recording_state(self, recording: bool) -> None:
+        """Update button text and REC indicator for recording state."""
+        self._is_recording = recording
+        if recording:
+            self._start_stop_btn.setText("Stop Recording")
+            self._start_stop_btn.setStyleSheet(
+                "QPushButton { background: #993333; color: white; border: none;"
+                " padding: 6px 18px; border-radius: 4px; font-weight: bold;"
+                " font-size: 12px; }"
+                "QPushButton:hover { background: #aa4444; }"
+            )
+            self._exit_btn.setEnabled(False)
+            self._rec_indicator.start()
+        else:
+            self._start_stop_btn.setText("Start Recording")
+            self._start_stop_btn.setStyleSheet(
+                "QPushButton { background: #cc3333; color: white; border: none;"
+                " padding: 6px 18px; border-radius: 4px; font-weight: bold;"
+                " font-size: 12px; }"
+                "QPushButton:hover { background: #dd4444; }"
+            )
+            self._exit_btn.setEnabled(True)
+            self._rec_indicator.stop()
+
+    # -- auto-trigger indicators -----------------------------------------------
+
+    def set_auto_armed(self, armed: bool) -> None:
+        """Show/hide green 'AUTO ARMED' text in the setup bar."""
+        if armed:
+            self._auto_status.setText("AUTO ARMED")
+            self._auto_status.setStyleSheet(
+                "color: #00cc66; font-weight: bold; font-size: 12px;"
+            )
+            self._auto_status.show()
+        else:
+            self._auto_status.hide()
+
+    def set_auto_capture_state(self, active: bool) -> None:
+        """Show orange 'AUTO-CAPTURE' during capture, disable manual buttons."""
+        if active:
+            self._auto_status.setText("AUTO-CAPTURE")
+            self._auto_status.setStyleSheet(
+                "color: #ff9933; font-weight: bold; font-size: 12px;"
+            )
+            self._auto_status.show()
+            self._start_stop_btn.setEnabled(False)
+            self._exit_btn.setEnabled(False)
+        else:
+            self._auto_status.hide()
+            self._start_stop_btn.setEnabled(True)
+            self._exit_btn.setEnabled(True)
+
     # -- recording indicator --------------------------------------------------
 
     def set_recording(self, active: bool) -> None:
@@ -213,11 +320,13 @@ class RecordingModeView(QWidget):
     # -- review mode ----------------------------------------------------------
 
     def enter_review(self, total_frames: int) -> None:
+        self._setup_bar.hide()
         self._transport.set_range(total_frames)
         self._transport.show()
 
     def exit_review(self) -> None:
         self._transport.hide()
+        self._setup_bar.show()
 
     # -- overlay broadcasts ---------------------------------------------------
 
@@ -232,6 +341,10 @@ class RecordingModeView(QWidget):
     def _on_angles_toggled(self, visible: bool) -> None:
         for cam in self._cameras.values():
             cam.set_angles_visible(visible)
+
+    def _on_trail_toggled(self, visible: bool) -> None:
+        for cam in self._cameras.values():
+            cam.set_trail_visible(visible)
 
     # -- layout override for floating indicator --------------------------------
 
