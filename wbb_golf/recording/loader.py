@@ -1,0 +1,72 @@
+"""CSV reader for playback of recorded sessions."""
+
+import csv
+
+from ..board.base import SensorReading
+from ..processing.cop import CoPSample
+
+
+def load_recording(path: str) -> list[CoPSample]:
+    """Load a recorded CSV file and return a list of CoPSamples.
+
+    Handles old CSV files that lack per-foot columns by recomputing from raw values.
+    """
+    samples = []
+    with open(path, "r") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            tl = float(row["raw_tl"])
+            tr = float(row["raw_tr"])
+            bl = float(row["raw_bl"])
+            br = float(row["raw_br"])
+            raw = SensorReading(
+                top_left=tl, top_right=tr,
+                bottom_left=bl, bottom_right=br,
+                timestamp=float(row["timestamp"]),
+            )
+
+            # Per-foot fields: read from CSV or recompute for old files
+            if "left_kg" in row:
+                left_kg = float(row["left_kg"])
+                right_kg = float(row["right_kg"])
+                left_pct_front = float(row["left_pct_front"])
+                left_pct_back = float(row["left_pct_back"])
+                right_pct_front = float(row["right_pct_front"])
+                right_pct_back = float(row["right_pct_back"])
+            else:
+                left = tl + bl
+                right = tr + br
+                left_kg = left / 100.0
+                right_kg = right / 100.0
+                if left > 0:
+                    left_pct_front = 100.0 * tl / left
+                    left_pct_back = 100.0 * bl / left
+                else:
+                    left_pct_front = 0.0
+                    left_pct_back = 0.0
+                if right > 0:
+                    right_pct_front = 100.0 * tr / right
+                    right_pct_back = 100.0 * br / right
+                else:
+                    right_pct_front = 0.0
+                    right_pct_back = 0.0
+
+            sample = CoPSample(
+                cop_x=float(row["cop_x"]),
+                cop_y=float(row["cop_y"]),
+                total_kg=float(row["total_kg"]),
+                pct_left=float(row["pct_left"]),
+                pct_right=float(row["pct_right"]),
+                pct_front=float(row["pct_front"]),
+                pct_back=float(row["pct_back"]),
+                timestamp=float(row["timestamp"]),
+                raw=raw,
+                left_kg=left_kg,
+                right_kg=right_kg,
+                left_pct_front=left_pct_front,
+                left_pct_back=left_pct_back,
+                right_pct_front=right_pct_front,
+                right_pct_back=right_pct_back,
+            )
+            samples.append(sample)
+    return samples

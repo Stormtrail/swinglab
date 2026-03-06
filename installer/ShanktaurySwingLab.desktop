@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Shanktuary Swing Lab
+Exec=ShanktaurySwingLab
+Icon=ShanktaurySwingLab
+Categories=Utility;Sports;
+Comment=Force plate golf swing analyzer
+Terminal=false

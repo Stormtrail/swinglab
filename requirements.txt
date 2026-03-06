@@ -1,0 +1,9 @@
+PyQt5>=5.15
+pyqtgraph>=0.13
+numpy>=1.24
+hidapi>=0.14; sys_platform == 'win32'
+evdev>=1.6; sys_platform == 'linux'
+opencv-python>=4.8
+mediapipe>=0.10
+zeroconf>=0.131.0
+opengolfcoach>=0.1.0; python_version < "3.13"

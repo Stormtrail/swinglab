@@ -1,0 +1,769 @@
+"""Main application window composing all widgets with a QTimer update loop."""
+
+import glob
+import os
+import sys
+
+from PyQt5.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog
+from PyQt5.QtCore import Qt, QTimer
+
+from ..board.base import BoardBackend
+from ..board.simulator import SimulatorBackend
+from ..processing.cop import CoPCalculator
+from ..processing.swing import SwingDetector
+from ..processing.velocity import VelocityCalculator
+from ..processing.stance import StanceCalibrator, CalibrationState
+from ..processing.compression import CompressionCalculator
+from ..processing.torque import TorqueCalculator
+from ..recording.recorder import SwingRecorder, get_data_dir
+from ..recording.loader import load_recording
+from .dashboard_container import DashboardContainer
+from .key_metrics_bar import KeyMetricsBar
+from .weight_bars import WeightBarsWidget
+from .controls import ControlsWidget
+from .playback import PlaybackController
+from .review_controller import ReviewController
+
+# Optional camera dependencies
+_CAMERA_AVAILABLE = False
+try:
+    from ..camera.capture import CameraCaptureThread, PoseFrame
+    from ..camera.pose_processor import PoseProcessor
+    from ..camera.video_recorder import VideoRecorder
+    from ..camera.camera_manager import CameraManager
+    from .camera_settings_dialog import CameraSettingsDialog
+    _CAMERA_AVAILABLE = True
+except ImportError:
+    pass
+
+# Optional Nova launch monitor dependencies
+_NOVA_AVAILABLE = False
+try:
+    from ..launch_monitor.connection import NovaConnectionThread
+    from ..launch_monitor.data_types import NovaShot
+    from ..launch_monitor.shot_recorder import ShotRecorder
+    _NOVA_AVAILABLE = True
+except ImportError:
+    pass
+
+
+class MainWindow(QMainWindow):
+    """Top-level window: tiled dashboard + key metrics bar + controls, polled at 60 Hz."""
+
+    UPDATE_INTERVAL_MS = 16  # ~60 Hz
+
+    def __init__(self, backend: BoardBackend | None = None,
+                 playback_file: str | None = None):
+        super().__init__()
+        self.setWindowTitle("Shanktuary Swing Lab")
+        self.setMinimumSize(900, 600)
+        self.setStyleSheet(
+            "QMainWindow { background: #1a1a2e; color: white; }"
+            "QPushButton {"
+            "  background: #3a3a5c; color: white; border: none;"
+            "  padding: 5px 10px; border-radius: 4px;"
+            "}"
+            "QPushButton:hover { background: #4a4a6c; }"
+            "QPushButton:checked { background: #4a4a6c; }"
+            "QLabel { color: white; }"
+        )
+
+        self._backend = backend
+        self._cop_calc = CoPCalculator()
+        self._swing_detector = SwingDetector()
+        self._velocity_calc = VelocityCalculator()
+        self._stance_calib = StanceCalibrator()
+        self._compression_calc = CompressionCalculator()
+        self._torque_calc = TorqueCalculator()
+        self._recorder: SwingRecorder | None = None
+        self._playback: PlaybackController | None = None
+        self._camera_mgr: CameraManager | None = None if not _CAMERA_AVAILABLE else None
+        self._next_device_index: int = 0
+        self._video_recorders: dict[str, VideoRecorder] = {}  # camera_id -> recorder
+        self._video_reader = None  # cv2.VideoCapture for playback
+        self._nova_thread = None
+        self._shot_recorder: ShotRecorder | None = None if not _NOVA_AVAILABLE else None
+        self._last_nova_values: dict = {}
+        self._last_pose_values: dict = {}
+        self._review_ctrl: ReviewController | None = None
+
+        # --- Widgets ---
+        central = QWidget()
+        self.setCentralWidget(central)
+        main_layout = QVBoxLayout(central)
+        main_layout.setContentsMargins(6, 6, 6, 6)
+        main_layout.setSpacing(4)
+
+        self._controls = ControlsWidget()
+        main_layout.addWidget(self._controls)
+
+        self._key_metrics = KeyMetricsBar()
+        main_layout.addWidget(self._key_metrics)
+
+        body = QHBoxLayout()
+        body.setSpacing(4)
+        main_layout.addLayout(body, stretch=1)
+
+        # Left drawer (hidden by default) — wraps WeightBarsWidget
+        self._weight_bars = WeightBarsWidget()
+        self._details_drawer = QWidget()
+        self._details_drawer.setFixedWidth(280)
+        self._details_drawer.setStyleSheet(
+            "background: #252540; border: 1px solid #3a3a5c; border-radius: 6px;"
+        )
+        drawer_layout = QVBoxLayout(self._details_drawer)
+        drawer_layout.setContentsMargins(0, 0, 0, 0)
+        drawer_layout.addWidget(self._weight_bars)
+        self._details_drawer.setVisible(False)
+        body.addWidget(self._details_drawer)
+
+        # Tiled dashboard
+        self._viz_tabs = DashboardContainer()
+        body.addWidget(self._viz_tabs, stretch=1)
+
+        # "+" button in center panel → add another camera
+        self._viz_tabs.camera_add_requested.connect(self._on_add_camera)
+
+        # --- Signals ---
+        self._controls.connect_clicked.connect(self._on_connect)
+        self._controls.simulate_clicked.connect(self._on_simulate)
+        self._controls.record_clicked.connect(self._on_record)
+        self._controls.stop_clicked.connect(self._on_stop_record)
+        self._controls.playback_clicked.connect(self._on_playback)
+        self._controls.calibrate_clicked.connect(self._on_calibrate)
+        self._controls.camera_clicked.connect(self._on_camera_toggle)
+        self._controls.nova_clicked.connect(self._on_nova_toggle)
+        self._controls.details_clicked.connect(self._on_details_toggle)
+
+        # --- Timer ---
+        self._timer = QTimer()
+        self._timer.timeout.connect(self._tick)
+
+        # Auto-start if backend provided
+        if self._backend:
+            self._start_backend(self._backend)
+
+        # Auto-start playback if file provided
+        if playback_file:
+            self._start_playback(playback_file)
+
+    def _start_backend(self, backend: BoardBackend) -> None:
+        if self._playback:
+            self._playback.stop()
+            self._playback = None
+
+        if self._backend and self._backend.is_open:
+            self._backend.close()
+
+        self._backend = backend
+        self._backend.open()
+        self._viz_tabs.clear_all()
+        self._swing_detector.reset()
+        self._velocity_calc.reset()
+        self._compression_calc.reset()
+        self._torque_calc.reset()
+
+        kind = "Simulator" if isinstance(backend, SimulatorBackend) else "Board"
+        self._controls.set_status(f"{kind} active", "#00cc66")
+
+        if not self._timer.isActive():
+            self._timer.start(self.UPDATE_INTERVAL_MS)
+
+    def _on_connect(self) -> None:
+        try:
+            if sys.platform == "linux":
+                from ..board.evdev_backend import EvdevBackend
+                backend = EvdevBackend()
+            else:
+                from ..board.hid_backend import HidBackend
+                backend = HidBackend()
+            self._start_backend(backend)
+        except Exception as e:
+            self._controls.set_status(f"Error: {e}", "#cc3333")
+
+    def _on_simulate(self) -> None:
+        self._start_backend(SimulatorBackend())
+
+    def _on_record(self) -> None:
+        if self._recorder is None:
+            self._recorder = SwingRecorder()
+            self._recorder.start()
+            self._controls.set_status("Recording...", "#cc3333")
+            # Enter recording mode layout
+            rv = self._viz_tabs.enter_recording_mode()
+            rv.exit_review_requested.connect(self._exit_review)
+            # Start frame buffering for review
+            self._viz_tabs.start_frame_buffering()
+            self._viz_tabs.set_recording_indicator(True)
+            # Start video recording for all active cameras
+            if self._camera_mgr and _CAMERA_AVAILABLE:
+                tag = self._recorder.timestamp_tag
+                if tag:
+                    for cam_id, slot in self._camera_mgr.slots.items():
+                        if slot.thread is not None:
+                            fps = self._camera_mgr.get_fps(cam_id)
+                            rec = VideoRecorder(get_data_dir(), fps=fps)
+                            suffix = f"_{cam_id}" if len(self._camera_mgr.slots) > 1 else ""
+                            rec.start(tag + suffix)
+                            self._video_recorders[cam_id] = rec
+
+    def _on_stop_record(self) -> None:
+        if self._recorder:
+            path = self._recorder.stop()
+            self._recorder = None
+            vid_count = 0
+            for rec in self._video_recorders.values():
+                rec.stop()
+                vid_count += 1
+            self._video_recorders.clear()
+            shots_path = None
+            if self._shot_recorder:
+                shots_path = self._shot_recorder.stop()
+                self._shot_recorder = None
+
+            # Stop frame buffering and enter review within recording mode
+            self._viz_tabs.set_recording_indicator(False)
+            buffers = self._viz_tabs.stop_frame_buffering()
+            has_frames = any(len(b) > 0 for b in buffers.values())
+            if has_frames:
+                self._enter_review_from_buffers(buffers)
+            else:
+                # No frames to review — exit recording mode immediately
+                self._viz_tabs.exit_recording_mode()
+                self._controls.set_recording(False)
+
+            msg = f"Saved: {path}"
+            if vid_count:
+                msg += f" + {vid_count} video(s)"
+            if shots_path:
+                msg += " + shots"
+            self._controls.set_status(msg, "#cccc00")
+
+    def _on_playback(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open Recording", get_data_dir(), "CSV Files (*.csv)"
+        )
+        if path:
+            self._start_playback(path)
+
+    def _on_calibrate(self) -> None:
+        self._stance_calib.start()
+        self._weight_bars.set_calibration_instruction(self._stance_calib.instruction)
+
+    def _start_playback(self, path: str) -> None:
+        if self._backend and self._backend.is_open:
+            self._backend.close()
+            self._backend = None
+
+        # Release any previous video reader
+        if self._video_reader is not None:
+            self._video_reader.release()
+            self._video_reader = None
+
+        samples = load_recording(path)
+        if not samples:
+            self._controls.set_status("Empty recording", "#cc3333")
+            return
+
+        self._playback = PlaybackController(samples)
+        self._playback.start()
+        self._viz_tabs.clear_all()
+        self._swing_detector.reset()
+        self._velocity_calc.reset()
+        self._compression_calc.reset()
+        self._torque_calc.reset()
+        self._controls.set_status(f"Playing: {os.path.basename(path)}", "#cccc00")
+
+        # Check for companion video file(s) — multi-camera aware
+        base = path.rsplit(".", 1)[0]
+        video_paths: dict[str, str] = {}
+
+        # Single-camera companion
+        single = base + ".mp4"
+        if os.path.isfile(single):
+            video_paths["cam_0"] = single
+
+        # Multi-camera companions: swing_*_cam_0.mp4, swing_*_cam_1.mp4, etc.
+        pattern = base + "_cam_*.mp4"
+        for vp in sorted(glob.glob(pattern)):
+            # Extract camera id from filename
+            fname = os.path.basename(vp)
+            cam_part = fname.rsplit("_cam_", 1)
+            if len(cam_part) == 2:
+                cam_id = "cam_" + cam_part[1].replace(".mp4", "")
+                video_paths[cam_id] = vp
+
+        if video_paths:
+            self._enter_review_from_files(video_paths)
+        else:
+            # Legacy single-video forward playback
+            try:
+                import cv2
+                test_path = base + ".mp4"
+                if os.path.isfile(test_path):
+                    self._video_reader = cv2.VideoCapture(test_path)
+                    if not self._video_reader.isOpened():
+                        self._video_reader = None
+            except ImportError:
+                self._video_reader = None
+
+        if not self._timer.isActive():
+            self._timer.start(self.UPDATE_INTERVAL_MS)
+
+    def _tick(self) -> None:
+        """Called at ~60 Hz. Drain all available data and update UI."""
+        sample = None
+        torque_result = None
+
+        if self._playback:
+            sample = self._playback.read()
+            if sample is None and self._playback.finished:
+                self._controls.set_status("Playback finished", "gray")
+                self._playback = None
+                if self._video_reader is not None:
+                    self._video_reader.release()
+                    self._video_reader = None
+                return
+            if sample is not None:
+                torque_result = self._torque_calc.update(sample)
+                # Sync video playback if companion video exists
+                if self._video_reader is not None:
+                    self._show_playback_video_frame()
+
+        elif self._backend and self._backend.is_open:
+            # Drain all pending readings, keep latest CoP
+            for _ in range(10):  # max 10 per tick to avoid blocking
+                reading = self._backend.read()
+                if reading is None:
+                    break
+                s = self._cop_calc.compute(reading)
+                if s is not None:
+                    sample = s
+                    torque_result = self._torque_calc.update(s)
+                    if self._recorder:
+                        self._recorder.write(s, torque=torque_result)
+
+        if sample is None:
+            return
+
+        phase = self._swing_detector.update(sample)
+        velocity = self._velocity_calc.update(sample)
+        self._stance_calib.update(sample)
+
+        compression_result = self._compression_calc.update(sample, phase, velocity)
+
+        self._viz_tabs.update(sample, phase)
+        self._weight_bars.update_data(sample)
+        self._weight_bars.set_phase(phase.value)
+        self._weight_bars.set_torque(torque_result.torque_nm)
+
+        if velocity:
+            self._weight_bars.set_speed(velocity.speed)
+
+        if compression_result:
+            self._weight_bars.set_compression(compression_result.peak_force_ratio)
+            self._weight_bars.set_compression_angle(compression_result.angle_deg)
+
+        # Assemble flat values dict for key metrics bar
+        values: dict[str, object] = {
+            "total_kg": sample.total_kg,
+            "balance_lr": (sample.pct_left, sample.pct_right),
+            "phase": phase.value,
+            "pct_left": sample.pct_left,
+            "pct_right": sample.pct_right,
+            "pct_front": sample.pct_front,
+            "pct_back": sample.pct_back,
+            "cop_x": sample.cop_x,
+            "cop_y": sample.cop_y,
+            "left_kg": sample.left_kg,
+            "right_kg": sample.right_kg,
+            "torque_nm": torque_result.torque_nm,
+        }
+        if velocity:
+            values.update(
+                cop_speed=velocity.speed,
+                velocity_dx=velocity.dx_dt,
+                velocity_dy=velocity.dy_dt,
+            )
+        if compression_result:
+            values.update(
+                compression=compression_result.peak_force_ratio,
+                comp_angle=compression_result.angle_deg,
+            )
+        if self._stance_calib.stance_width_mm is not None:
+            values["stance_width"] = self._stance_calib.stance_width_mm
+        values.update(self._last_nova_values)
+        values.update(self._last_pose_values)
+        self._key_metrics.update_values(values)
+
+        # Update stance calibration UI
+        if self._stance_calib.state not in (CalibrationState.IDLE, CalibrationState.DONE):
+            self._weight_bars.set_calibration_instruction(self._stance_calib.instruction)
+        elif self._stance_calib.state == CalibrationState.DONE:
+            self._weight_bars.set_stance(self._stance_calib.stance_width_mm)
+            self._weight_bars.set_calibration_instruction("")
+
+    # ---- Camera lifecycle (multi-camera) ----
+
+    def _on_camera_toggle(self, start: bool) -> None:
+        if start:
+            if not _CAMERA_AVAILABLE:
+                self._controls.set_status(
+                    "Camera needs: pip install opencv-python mediapipe", "#cc3333"
+                )
+                self._controls.set_camera_active(False)
+                return
+            self._start_camera()
+        else:
+            self._stop_all_cameras()
+
+    def _start_camera(self) -> None:
+        """Create CameraManager if needed and add the first camera."""
+        if self._camera_mgr is None:
+            self._camera_mgr = CameraManager()
+            self._camera_mgr.frame_ready.connect(self._on_camera_frame_multi)
+            self._camera_mgr.camera_error.connect(self._on_camera_error_multi)
+
+        device = self._next_device_index
+        self._next_device_index += 1
+        label = f"Camera {device}"
+        cam_id = self._camera_mgr.add_camera(device, label)
+        tab = self._viz_tabs.add_camera_tab(cam_id, label)
+        tab.remove_requested.connect(self._on_camera_remove)
+        tab.pose_toggle_requested.connect(self._on_camera_pose_toggle)
+        tab.settings_requested.connect(self._on_camera_settings)
+        self._controls.set_status("Camera active", "#00cc66")
+
+    def _on_add_camera(self) -> None:
+        """Handle '+' button click to add another camera."""
+        if not _CAMERA_AVAILABLE:
+            self._controls.set_status(
+                "Camera needs: pip install opencv-python mediapipe", "#cc3333"
+            )
+            return
+        if self._camera_mgr is None:
+            self._camera_mgr = CameraManager()
+            self._camera_mgr.frame_ready.connect(self._on_camera_frame_multi)
+            self._camera_mgr.camera_error.connect(self._on_camera_error_multi)
+
+        device = self._next_device_index
+        self._next_device_index += 1
+        label = f"Camera {device}"
+        cam_id = self._camera_mgr.add_camera(device, label)
+        tab = self._viz_tabs.add_camera_tab(cam_id, label)
+        tab.remove_requested.connect(self._on_camera_remove)
+        tab.pose_toggle_requested.connect(self._on_camera_pose_toggle)
+        tab.settings_requested.connect(self._on_camera_settings)
+        self._controls.set_status(f"{label} added", "#00cc66")
+
+    def _stop_all_cameras(self) -> None:
+        """Stop all cameras and remove all camera tabs."""
+        if self._camera_mgr is not None:
+            for cam_id in list(self._camera_mgr.slots):
+                self._viz_tabs.remove_camera_tab(cam_id)
+            self._camera_mgr.stop_all()
+            self._camera_mgr = None
+        for rec in self._video_recorders.values():
+            rec.stop()
+        self._video_recorders.clear()
+        self._next_device_index = 0
+
+    def _on_camera_remove(self, camera_id: str) -> None:
+        """Handle removal of a single camera."""
+        if self._camera_mgr is not None:
+            self._camera_mgr.remove_camera(camera_id)
+        self._viz_tabs.remove_camera_tab(camera_id)
+        rec = self._video_recorders.pop(camera_id, None)
+        if rec is not None:
+            rec.stop()
+        # If no cameras left, reset state
+        if self._camera_mgr and not self._camera_mgr.slots:
+            self._camera_mgr = None
+            self._controls.set_camera_active(False)
+            self._next_device_index = 0
+
+    def _on_camera_pose_toggle(self, camera_id: str) -> None:
+        """Toggle pose detection for a camera."""
+        if self._camera_mgr is not None:
+            enabled = self._camera_mgr.toggle_pose(camera_id)
+            state = "on" if enabled else "off"
+            self._controls.set_status(f"Pose {state} for {camera_id}", "#cccc00")
+
+    def _on_camera_settings(self, camera_id: str) -> None:
+        """Open per-camera resolution/fps settings dialog."""
+        if self._camera_mgr is None:
+            return
+        w, h, fps = self._camera_mgr.get_settings(camera_id)
+        dlg = CameraSettingsDialog(w, h, fps, parent=self)
+        if dlg.exec_() == QDialog.Accepted:
+            nw, nh, nfps = dlg.selected_settings()
+            self._camera_mgr.update_camera_settings(camera_id, nw, nh, nfps)
+            self._controls.set_status(
+                f"{camera_id}: {nw}x{nh} @ {int(nfps)}fps", "#00cc66"
+            )
+
+    def _on_camera_frame_multi(self, camera_id: str, pose_frame, result) -> None:
+        """Route frame to the correct camera tab."""
+        self._viz_tabs.update_camera(camera_id, pose_frame, result)
+        # Push to frame buffer if recording
+        landmarks = pose_frame.landmarks if hasattr(pose_frame, 'landmarks') else None
+        world_lm = pose_frame.world_landmarks if hasattr(pose_frame, 'world_landmarks') else None
+        self._viz_tabs.push_frame_to_buffer(
+            camera_id, pose_frame.image,
+            landmarks=landmarks,
+            world_landmarks=world_lm,
+        )
+        # Write to video recorder if recording
+        rec = self._video_recorders.get(camera_id)
+        if rec is not None:
+            rec.write(pose_frame.image)
+        # Cache pose values from first camera with valid pose
+        if result is not None and getattr(result, "has_landmarks", False):
+            self._last_pose_values = {
+                "hip_rotation": result.hip_rotation_deg,
+                "shoulder_rotation": result.shoulder_rotation_deg,
+                "x_factor": result.x_factor_deg,
+                "spine_angle": result.spine_angle_deg,
+                "com_sway": result.com_sway_mm,
+            }
+
+    def _on_camera_error_multi(self, camera_id: str, msg: str) -> None:
+        self._controls.set_status(f"{camera_id}: {msg}", "#cc3333")
+        self._viz_tabs.remove_camera_tab(camera_id)
+        if self._camera_mgr and not self._camera_mgr.slots:
+            self._camera_mgr = None
+            self._controls.set_camera_active(False)
+            self._next_device_index = 0
+
+    # ---- Review mode ----
+
+    def _enter_review_from_buffers(self, buffers: dict) -> None:
+        """Enter review mode using in-memory frame buffers."""
+        self._review_ctrl = ReviewController(self)
+        self._review_ctrl.load_from_buffers(buffers)
+        # enter_review creates dual view if needed (even for single camera)
+        self._viz_tabs.enter_review(self._review_ctrl.total_frames)
+        # Wire AFTER enter_review so the dual view / transport bar exist
+        self._wire_review_controller()
+        self._controls.set_review_mode(True)
+
+    def _enter_review_from_files(self, video_paths: dict[str, str]) -> None:
+        """Enter review mode using MP4 video files."""
+        # Create temporary camera tabs for any missing cameras
+        for cam_id in video_paths:
+            if self._viz_tabs.get_camera_tab(cam_id) is None:
+                tab = self._viz_tabs.add_camera_tab(cam_id, cam_id)
+                tab.remove_requested.connect(self._on_camera_remove)
+
+        self._review_ctrl = ReviewController(self)
+        self._review_ctrl.load_from_files(video_paths)
+        # enter_review creates dual view if needed
+        self._viz_tabs.enter_review(self._review_ctrl.total_frames)
+        # Wire AFTER enter_review so the dual view / transport bar exist
+        self._wire_review_controller()
+        self._controls.set_review_mode(True)
+
+    def _wire_review_controller(self) -> None:
+        """Connect ReviewController signals to UI."""
+        ctrl = self._review_ctrl
+        if ctrl is None:
+            return
+        ctrl.frame_changed.connect(self._on_review_frame)
+        ctrl.position_changed.connect(self._on_review_position)
+        ctrl.playback_finished.connect(self._on_review_finished)
+
+        # Wire transport bar — recording view takes priority over dual view
+        rv = self._viz_tabs.recording_view
+        dv = self._viz_tabs.dual_view
+        tb = None
+        if rv is not None:
+            tb = rv.transport
+        elif dv is not None:
+            tb = dv.transport
+        if tb is not None:
+            tb.play_pause_clicked.connect(ctrl.toggle_play_pause)
+            tb.step_forward_clicked.connect(ctrl.step_forward)
+            tb.step_backward_clicked.connect(ctrl.step_backward)
+            tb.seek_requested.connect(ctrl.seek)
+            tb.speed_changed.connect(ctrl.set_speed)
+            tb.exit_review_clicked.connect(self._exit_review)
+
+    def _on_review_frame(self, frames: list) -> None:
+        """Route review frames to their camera tabs."""
+        for rf in frames:
+            self._viz_tabs.show_review_frame(rf.camera_id, rf.image, rf.landmarks)
+
+    def _on_review_position(self, current: int, total: int) -> None:
+        """Update transport bar position."""
+        rv = self._viz_tabs.recording_view
+        dv = self._viz_tabs.dual_view
+        tb = rv.transport if rv is not None else (dv.transport if dv is not None else None)
+        if tb is not None:
+            fps = self._review_ctrl.fps if self._review_ctrl else 30.0
+            tb.set_position(current, total, fps)
+            tb.set_playing(
+                self._review_ctrl.is_playing if self._review_ctrl else False
+            )
+
+    def _on_review_finished(self) -> None:
+        """Playback reached end."""
+        rv = self._viz_tabs.recording_view
+        dv = self._viz_tabs.dual_view
+        tb = rv.transport if rv is not None else (dv.transport if dv is not None else None)
+        if tb is not None:
+            tb.set_playing(False)
+
+    def _exit_review(self) -> None:
+        """Leave review mode and restore live camera view."""
+        if self._review_ctrl is not None:
+            self._review_ctrl.release()
+            self._review_ctrl = None
+        self._viz_tabs.exit_review()
+        if self._viz_tabs.is_recording_mode:
+            self._viz_tabs.exit_recording_mode()
+        self._controls.set_recording(False)
+        self._controls.set_review_mode(False)
+        self._controls.set_status("Live", "#00cc66")
+
+    # ---- Keyboard shortcuts ----
+
+    def keyPressEvent(self, event) -> None:
+        key = event.key()
+        # Escape exits recording mode even outside review
+        if key == Qt.Key_Escape and self._viz_tabs.is_recording_mode:
+            self._exit_review()
+            return
+        if self._review_ctrl is not None:
+            if key == Qt.Key_Space:
+                self._review_ctrl.toggle_play_pause()
+                rv = self._viz_tabs.recording_view
+                dv = self._viz_tabs.dual_view
+                tb = rv.transport if rv is not None else (dv.transport if dv is not None else None)
+                if tb is not None:
+                    tb.set_playing(self._review_ctrl.is_playing)
+                return
+            elif key == Qt.Key_Left:
+                self._review_ctrl.step_backward()
+                return
+            elif key == Qt.Key_Right:
+                self._review_ctrl.step_forward()
+                return
+            elif key == Qt.Key_Escape:
+                self._exit_review()
+                return
+        super().keyPressEvent(event)
+
+    # ---- Nova lifecycle ----
+
+    def _on_nova_toggle(self, start: bool) -> None:
+        if start:
+            if not _NOVA_AVAILABLE:
+                self._controls.set_status(
+                    "Nova needs: pip install zeroconf", "#cc3333"
+                )
+                self._controls.set_nova_active(False)
+                return
+            self._start_nova()
+        else:
+            self._stop_nova()
+
+    def _start_nova(self) -> None:
+        self._nova_thread = NovaConnectionThread()
+        self._nova_thread.shot_received.connect(self._on_nova_shot)
+        self._nova_thread.connection_changed.connect(self._on_nova_connection)
+        self._nova_thread.error.connect(self._on_nova_error)
+        self._nova_thread.status_message.connect(self._on_nova_status)
+        self._nova_thread.start()
+        self._controls.set_status("Nova starting...", "#cccc00")
+
+    def _stop_nova(self) -> None:
+        if self._nova_thread is not None:
+            self._nova_thread.stop()
+            self._nova_thread = None
+        self._viz_tabs.set_nova_connection(False, "Launch monitor inactive")
+        self._controls.set_status("Nova stopped", "gray")
+
+    def _on_details_toggle(self, show: bool) -> None:
+        self._details_drawer.setVisible(show)
+
+    def _on_nova_shot(self, shot) -> None:
+        self._viz_tabs.add_nova_shot(shot)
+        self._weight_bars.set_last_shot(shot)
+        # Cache Nova values for the key metrics bar
+        ball = shot.ball
+        club = shot.club
+        self._last_nova_values = {
+            "ball_speed": ball.speed,
+            "ball_spin": ball.total_spin,
+            "ball_back_spin": ball.back_spin,
+            "ball_side_spin": ball.side_spin,
+            "ball_spin_axis": ball.spin_axis,
+            "ball_hla": ball.hla,
+            "ball_vla": ball.vla,
+            "club_speed": club.speed,
+            "club_path": club.path,
+            "club_face": club.face_to_target,
+            "club_aoa": club.angle_of_attack,
+            "club_loft": club.loft,
+            "club_lie": club.lie,
+            "smash_factor": club.smash_factor,
+        }
+        # Lazy-init shot recorder if recording is active
+        if self._recorder and self._shot_recorder is None and _NOVA_AVAILABLE:
+            tag = self._recorder.timestamp_tag
+            if tag:
+                self._shot_recorder = ShotRecorder(get_data_dir())
+                self._shot_recorder.start(tag)
+        if self._shot_recorder:
+            self._shot_recorder.write(shot)
+
+    def _on_nova_connection(self, connected: bool) -> None:
+        text = "Nova connected" if connected else "Nova disconnected"
+        self._viz_tabs.set_nova_connection(connected, text)
+        if connected:
+            self._controls.set_status("Nova connected", "#00cc66")
+
+    def _on_nova_error(self, msg: str) -> None:
+        self._controls.set_status(f"Nova: {msg}", "#cc3333")
+        self._controls.set_nova_active(False)
+        self._nova_thread = None
+
+    def _on_nova_status(self, msg: str) -> None:
+        self._controls.set_status(msg, "#cccc00")
+        self._viz_tabs.set_nova_connection(False, msg)
+
+    def _show_playback_video_frame(self) -> None:
+        """Read and display the next frame from the companion video."""
+        if self._video_reader is None:
+            return
+        ok, frame = self._video_reader.read()
+        if ok:
+            self._viz_tabs.show_playback_video_frame(frame)
+
+    def closeEvent(self, event) -> None:
+        self._timer.stop()
+        if self._review_ctrl is not None:
+            self._review_ctrl.release()
+            self._review_ctrl = None
+        if self._viz_tabs.is_recording_mode:
+            self._viz_tabs.exit_recording_mode()
+        if self._camera_mgr is not None:
+            self._camera_mgr.stop_all()
+            self._camera_mgr = None
+        for rec in self._video_recorders.values():
+            rec.stop()
+        self._video_recorders.clear()
+        if self._video_reader is not None:
+            self._video_reader.release()
+            self._video_reader = None
+        if self._nova_thread is not None:
+            self._nova_thread.stop()
+            self._nova_thread = None
+        if self._shot_recorder is not None:
+            self._shot_recorder.stop()
+            self._shot_recorder = None
+        if self._recorder:
+            self._recorder.stop()
+        if self._backend and self._backend.is_open:
+            self._backend.close()
+        super().closeEvent(event)

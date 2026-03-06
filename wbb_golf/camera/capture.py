@@ -1,0 +1,185 @@
+"""Camera capture thread with MediaPipe pose estimation."""
+
+from __future__ import annotations
+
+import os
+import time
+import urllib.request
+from dataclasses import dataclass
+
+import numpy as np
+from PyQt5.QtCore import QThread, pyqtSignal
+
+_MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/"
+    "pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
+)
+_MODEL_DIR = os.path.join(os.path.expanduser("~"), ".cache", "wbb-golf")
+_MODEL_PATH = os.path.join(_MODEL_DIR, "pose_landmarker_lite.task")
+
+
+def _ensure_model() -> str:
+    """Download the pose landmarker model if it doesn't exist yet."""
+    if os.path.isfile(_MODEL_PATH):
+        return _MODEL_PATH
+    os.makedirs(_MODEL_DIR, exist_ok=True)
+    urllib.request.urlretrieve(_MODEL_URL, _MODEL_PATH)
+    return _MODEL_PATH
+
+
+@dataclass
+class PoseFrame:
+    """A single camera frame with optional pose landmarks."""
+
+    image: np.ndarray  # BGR frame (H, W, 3)
+    timestamp: float  # time.monotonic()
+    landmarks: list | None  # normalised landmarks (for drawing)
+    world_landmarks: list | None  # world landmarks with z-depth (for angle math)
+    width: int = 0
+    height: int = 0
+
+    def __post_init__(self) -> None:
+        if self.width == 0:
+            self.height, self.width = self.image.shape[:2]
+
+
+class CameraCaptureThread(QThread):
+    """Background thread that grabs webcam frames and runs MediaPipe Pose.
+
+    All heavy imports (cv2, mediapipe) happen inside ``run()`` so the rest of
+    the application works even when these packages are not installed.
+    """
+
+    frame_ready = pyqtSignal(object)  # PoseFrame
+    error = pyqtSignal(str)
+
+    def __init__(self, device_index: int = 0, target_fps: float = 30.0,
+                 pose_enabled: bool = True, width: int | None = None,
+                 height: int | None = None, parent=None) -> None:
+        super().__init__(parent)
+        self._device_index = device_index
+        self._target_fps = target_fps
+        self._actual_fps = target_fps
+        self._width = width
+        self._height = height
+        self._actual_width = width or 0
+        self._actual_height = height or 0
+        self._running = False
+        self._pose_enabled = pose_enabled
+
+    @property
+    def actual_fps(self) -> float:
+        """Actual camera fps (detected from hardware, available after run() starts)."""
+        return self._actual_fps
+
+    @property
+    def actual_width(self) -> int:
+        """Actual frame width (available after run() starts)."""
+        return self._actual_width
+
+    @property
+    def actual_height(self) -> int:
+        """Actual frame height (available after run() starts)."""
+        return self._actual_height
+
+    def set_pose_enabled(self, enabled: bool) -> None:
+        """Toggle pose detection on/off (thread-safe via GIL)."""
+        self._pose_enabled = enabled
+
+    def run(self) -> None:
+        try:
+            import cv2
+            import mediapipe as mp
+        except ImportError as exc:
+            self.error.emit(
+                f"Camera requires opencv-python and mediapipe: {exc}\n"
+                "Install with: pip install opencv-python mediapipe"
+            )
+            return
+
+        try:
+            model_path = _ensure_model()
+        except Exception as exc:
+            self.error.emit(f"Failed to download pose model: {exc}")
+            return
+
+        cap = cv2.VideoCapture(self._device_index)
+        if not cap.isOpened():
+            self.error.emit(f"Cannot open camera device {self._device_index}")
+            return
+
+        # Apply requested resolution and fps
+        if self._width is not None:
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
+        if self._height is not None:
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
+        cap.set(cv2.CAP_PROP_FPS, self._target_fps)
+
+        # Read back actual values from hardware
+        self._actual_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        self._actual_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        hw_fps = cap.get(cv2.CAP_PROP_FPS)
+        if hw_fps > 0:
+            self._actual_fps = hw_fps
+        else:
+            self._actual_fps = self._target_fps
+
+        BaseOptions = mp.tasks.BaseOptions
+        PoseLandmarker = mp.tasks.vision.PoseLandmarker
+        PoseLandmarkerOptions = mp.tasks.vision.PoseLandmarkerOptions
+        RunningMode = mp.tasks.vision.RunningMode
+
+        options = PoseLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=model_path),
+            running_mode=RunningMode.VIDEO,
+            num_poses=1,
+            min_pose_detection_confidence=0.5,
+            min_pose_presence_confidence=0.5,
+            min_tracking_confidence=0.5,
+        )
+        landmarker = PoseLandmarker.create_from_options(options)
+
+        self._running = True
+        interval = 1.0 / self._target_fps
+        frame_ts_ms = 0
+
+        try:
+            while self._running:
+                t0 = time.monotonic()
+                ok, frame = cap.read()
+                if not ok:
+                    continue
+
+                frame_ts_ms += int(interval * 1000)
+
+                landmarks = None
+                world_landmarks = None
+                if self._pose_enabled:
+                    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                    result = landmarker.detect_for_video(mp_image, frame_ts_ms)
+                    if result.pose_landmarks:
+                        landmarks = result.pose_landmarks[0]
+                    if result.pose_world_landmarks:
+                        world_landmarks = result.pose_world_landmarks[0]
+
+                pf = PoseFrame(
+                    image=frame,
+                    timestamp=time.monotonic(),
+                    landmarks=landmarks,
+                    world_landmarks=world_landmarks,
+                )
+                self.frame_ready.emit(pf)
+
+                elapsed = time.monotonic() - t0
+                sleep_time = interval - elapsed
+                if sleep_time > 0:
+                    time.sleep(sleep_time)
+        finally:
+            landmarker.close()
+            cap.release()
+
+    def stop(self) -> None:
+        """Request the capture loop to stop and wait for the thread."""
+        self._running = False
+        self.wait(3000)

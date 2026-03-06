@@ -1,0 +1,119 @@
+"""2D interpolated pressure heat map visualization."""
+
+import numpy as np
+import pyqtgraph as pg
+from PyQt5.QtCore import Qt
+
+from ..board.base import BOARD_WIDTH, BOARD_LENGTH
+from ..processing.cop import CoPSample
+
+
+class HeatMapWidget(pg.PlotWidget):
+    """Displays a 2D bilinear-interpolated pressure map from 4 corner sensors.
+
+    Pre-computes interpolation weights on a fixed grid for efficiency.
+    Uses the inferno colormap and overlays board outline + CoP dot.
+    """
+
+    GRID_W = 50   # columns (left-right)
+    GRID_H = 28   # rows (back-front)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setBackground("k")
+        self.setTitle("Pressure Heat Map", color="w")
+        self.setLabel("bottom", "Left-Right", units="mm")
+        self.setLabel("left", "Back-Front", units="mm")
+        self.setAspectLocked(True)
+
+        hw = BOARD_WIDTH / 2
+        hl = BOARD_LENGTH / 2
+        margin = 30
+        self.setXRange(-hw - margin, hw + margin)
+        self.setYRange(-hl - margin, hl + margin)
+
+        # Pre-compute bilinear interpolation weights
+        # Normalized coords: u in [0,1] left-to-right, v in [0,1] bottom-to-top
+        u = np.linspace(0, 1, self.GRID_W)
+        v = np.linspace(0, 1, self.GRID_H)
+        uu, vv = np.meshgrid(u, v)  # shape (GRID_H, GRID_W)
+
+        # Weights for each corner: P(u,v) = BL*(1-u)*(1-v) + BR*u*(1-v) + TL*(1-u)*v + TR*u*v
+        self._w_bl = (1 - uu) * (1 - vv)
+        self._w_br = uu * (1 - vv)
+        self._w_tl = (1 - uu) * vv
+        self._w_tr = uu * vv
+
+        # Image item for the heat map
+        self._image = pg.ImageItem()
+        # Position the image to align with board coordinates
+        self._image.setRect(-hw, -hl, BOARD_WIDTH, BOARD_LENGTH)
+        self.addItem(self._image)
+
+        # Colormap — build a warm "inferno-like" LUT
+        self._lut = self._make_inferno_lut()
+        self._image.setLookupTable(self._lut)
+        self._image.setLevels([0, 1])
+
+        # Board outline
+        board_rect = pg.PlotDataItem(
+            [-hw, hw, hw, -hw, -hw],
+            [-hl, -hl, hl, hl, -hl],
+            pen=pg.mkPen("w", width=2),
+        )
+        self.addItem(board_rect)
+
+        # Corner labels
+        for label, x, y in [("TL", -hw + 20, hl - 15), ("TR", hw - 35, hl - 15),
+                             ("BL", -hw + 20, -hl + 5), ("BR", hw - 35, -hl + 5)]:
+            text = pg.TextItem(label, color="gray")
+            text.setPos(x, y)
+            self.addItem(text)
+
+        # CoP dot overlay
+        self._dot = pg.ScatterPlotItem(
+            size=12, pen=pg.mkPen("w", width=2), brush=pg.mkBrush(0, 255, 100, 200)
+        )
+        self.addItem(self._dot)
+
+    @staticmethod
+    def _make_inferno_lut() -> np.ndarray:
+        """Generate a 256-entry inferno-like colormap LUT."""
+        lut = np.zeros((256, 4), dtype=np.ubyte)
+        for i in range(256):
+            t = i / 255.0
+            # Simplified inferno: black -> purple -> orange -> yellow
+            r = int(255 * min(1, max(0, 1.5 * t - 0.1)))
+            g = int(255 * min(1, max(0, 1.5 * t - 0.5)))
+            b = int(255 * min(1, max(0, 0.5 + 2.0 * (0.3 - abs(t - 0.3)))))
+            lut[i] = [r, g, b, 255]
+        return lut
+
+    def update(self, sample: CoPSample) -> None:
+        if not self.isVisible():
+            return
+
+        tl = sample.raw.top_left
+        tr = sample.raw.top_right
+        bl = sample.raw.bottom_left
+        br = sample.raw.bottom_right
+
+        # Bilinear interpolation
+        grid = self._w_bl * bl + self._w_br * br + self._w_tl * tl + self._w_tr * tr
+
+        # Normalize to [0, 1]
+        gmin = grid.min()
+        gmax = grid.max()
+        if gmax > gmin:
+            grid = (grid - gmin) / (gmax - gmin)
+        else:
+            grid = np.zeros_like(grid)
+
+        self._image.setImage(grid.T, autoLevels=False)
+
+        # Update CoP dot
+        self._dot.setData([sample.cop_x], [sample.cop_y])
+
+    def clear_data(self) -> None:
+        self._image.clear()
+        self._dot.clear()

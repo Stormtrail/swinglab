@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+*.spec.bak
+.eggs/
+venv/
+.venv/
+.env
+*.so
+*.dylib
+data/
+*.bkup
