@@ -416,6 +416,14 @@ class MainWindow(QMainWindow):
 
     # ---- Camera lifecycle (multi-camera) ----
 
+    def _pick_camera(self, exclude_indices: set[int] | None = None) -> tuple[int, str] | None:
+        """Show camera picker dialog and return (device_index, label) or None."""
+        from .camera_picker_dialog import CameraPickerDialog
+        dlg = CameraPickerDialog(self, exclude_indices=exclude_indices)
+        if dlg.exec_() == QDialog.Accepted:
+            return dlg.selected_camera()
+        return None
+
     def _on_camera_toggle(self, start: bool) -> None:
         if start:
             if not _CAMERA_AVAILABLE:
@@ -429,15 +437,19 @@ class MainWindow(QMainWindow):
             self._stop_all_cameras()
 
     def _start_camera(self) -> None:
-        """Create CameraManager if needed and add the first camera."""
+        """Show camera picker, then create CameraManager and add the chosen camera."""
+        result = self._pick_camera()
+        if result is None:
+            self._controls.set_camera_active(False)
+            return
+
+        device, label = result
+
         if self._camera_mgr is None:
             self._camera_mgr = CameraManager()
             self._camera_mgr.frame_ready.connect(self._on_camera_frame_multi)
             self._camera_mgr.camera_error.connect(self._on_camera_error_multi)
 
-        device = self._next_device_index
-        self._next_device_index += 1
-        label = f"Camera {device}"
         cam_id = self._camera_mgr.add_camera(device, label)
         tab = self._viz_tabs.add_camera_tab(cam_id, label)
         tab.remove_requested.connect(self._on_camera_remove)
@@ -452,14 +464,25 @@ class MainWindow(QMainWindow):
                 "Camera needs: pip install opencv-python mediapipe", "#cc3333"
             )
             return
+
+        # Collect device indices already in use
+        exclude = set()
+        if self._camera_mgr:
+            for slot in self._camera_mgr.slots.values():
+                if slot.device_index is not None:
+                    exclude.add(slot.device_index)
+
+        result = self._pick_camera(exclude_indices=exclude)
+        if result is None:
+            return
+
+        device, label = result
+
         if self._camera_mgr is None:
             self._camera_mgr = CameraManager()
             self._camera_mgr.frame_ready.connect(self._on_camera_frame_multi)
             self._camera_mgr.camera_error.connect(self._on_camera_error_multi)
 
-        device = self._next_device_index
-        self._next_device_index += 1
-        label = f"Camera {device}"
         cam_id = self._camera_mgr.add_camera(device, label)
         tab = self._viz_tabs.add_camera_tab(cam_id, label)
         tab.remove_requested.connect(self._on_camera_remove)
