@@ -12,8 +12,8 @@ from wbb_golf.processing.velocity import CoPVelocity
 
 def _make_sample(total_kg: float, timestamp: float) -> CoPSample:
     """Helper to create a CoPSample with the given total weight."""
-    # Distribute weight evenly across sensors (total_kg * 100 / 4 per sensor)
-    raw_per = total_kg * 100.0 / 4.0
+    # Distribute weight evenly across sensors (kg per sensor)
+    raw_per = total_kg / 4.0
     return CoPSample(
         cop_x=0.0, cop_y=0.0, total_kg=total_kg,
         pct_left=50.0, pct_right=50.0, pct_front=50.0, pct_back=50.0,

@@ -37,9 +37,9 @@ class TorqueCalculator:
     def update(self, sample: CoPSample) -> TorqueSample:
         """Compute torque for this sample.  Always returns a result."""
         raw = sample.raw
-        # Raw sensor values are approximately centinewtons; / 10 ≈ Newtons
+        # Sensor values are in kg; multiply by 9.81 to get Newtons
         f_tl, f_tr, f_bl, f_br = [
-            v / 10.0
+            v * 9.81
             for v in (raw.top_left, raw.top_right, raw.bottom_left, raw.bottom_right)
         ]
         diag_diff_n = (f_tr + f_bl) - (f_tl + f_br)

@@ -36,8 +36,8 @@ def load_recording(path: str) -> list[CoPSample]:
             else:
                 left = tl + bl
                 right = tr + br
-                left_kg = left / 100.0
-                right_kg = right / 100.0
+                left_kg = left
+                right_kg = right
                 if left > 0:
                     left_pct_front = 100.0 * tl / left
                     left_pct_back = 100.0 * bl / left

@@ -10,7 +10,7 @@ from wbb_golf.processing.stance import StanceCalibrator, CalibrationState
 def _make_sample(pct_left: float, pct_right: float, cop_x: float,
                  timestamp: float) -> CoPSample:
     """Create a CoPSample with specified L/R balance and CoP position."""
-    total = 8000.0
+    total = 80.0  # kg
     left = total * pct_left / 100.0
     right = total * pct_right / 100.0
     tl = left / 2
@@ -18,7 +18,7 @@ def _make_sample(pct_left: float, pct_right: float, cop_x: float,
     tr = right / 2
     br = right / 2
     return CoPSample(
-        cop_x=cop_x, cop_y=0.0, total_kg=total / 100.0,
+        cop_x=cop_x, cop_y=0.0, total_kg=total,
         pct_left=pct_left, pct_right=pct_right,
         pct_front=50.0, pct_back=50.0,
         timestamp=timestamp,

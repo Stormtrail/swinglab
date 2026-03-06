@@ -29,7 +29,7 @@ class CoPSample:
 class CoPCalculator:
     """Computes CoP and weight distribution from raw sensor readings."""
 
-    MIN_TOTAL = 50.0  # minimum total load to compute valid CoP
+    MIN_TOTAL = 0.5  # minimum total load in kg to compute valid CoP
 
     def compute(self, reading: SensorReading) -> CoPSample | None:
         """Compute CoP from a sensor reading. Returns None if total load is too low."""
@@ -70,15 +70,15 @@ class CoPCalculator:
         return CoPSample(
             cop_x=cop_x,
             cop_y=cop_y,
-            total_kg=total / 100.0,
+            total_kg=total,
             pct_left=100.0 * left / total,
             pct_right=100.0 * right / total,
             pct_front=100.0 * front / total,
             pct_back=100.0 * back / total,
             timestamp=reading.timestamp,
             raw=reading,
-            left_kg=left / 100.0,
-            right_kg=right / 100.0,
+            left_kg=left,
+            right_kg=right,
             left_pct_front=left_pct_front,
             left_pct_back=left_pct_back,
             right_pct_front=right_pct_front,

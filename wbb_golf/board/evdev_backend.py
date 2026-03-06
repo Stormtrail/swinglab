@@ -77,7 +77,8 @@ class EvdevBackend(BoardBackend):
 
         while event is not None:
             if event.type == ecodes.EV_ABS and event.code in SENSOR_MAP:
-                self._pending[SENSOR_MAP[event.code]] = float(event.value)
+                # hid-wiimote driver outputs ~centinewtons; convert to kg
+                self._pending[SENSOR_MAP[event.code]] = float(event.value) / 100.0
             elif event.type == ecodes.EV_SYN and event.code == ecodes.SYN_REPORT:
                 return SensorReading(
                     top_left=self._pending["top_left"],

@@ -13,7 +13,7 @@ def _make_sample(cop_x: float, cop_y: float, timestamp: float) -> CoPSample:
         cop_x=cop_x, cop_y=cop_y, total_kg=80.0,
         pct_left=50.0, pct_right=50.0, pct_front=50.0, pct_back=50.0,
         timestamp=timestamp,
-        raw=SensorReading(2000, 2000, 2000, 2000, timestamp),
+        raw=SensorReading(20, 20, 20, 20, timestamp),
     )
 
 

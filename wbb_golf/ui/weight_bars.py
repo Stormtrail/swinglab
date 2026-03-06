@@ -249,7 +249,7 @@ class WeightBarsWidget(QWidget):
             max_val = 1
         for name, val in corners.items():
             lbl, bar = self._corner_bars[name]
-            lbl.setText(f"{name}: {val / 100:.1f}")
+            lbl.setText(f"{name}: {val:.1f}")
             bar.setValue(int(100 * val / max_val))
 
         # Per-foot pressure

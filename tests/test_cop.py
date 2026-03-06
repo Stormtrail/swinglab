@@ -1,4 +1,4 @@
-"""Verify CoP math against known sensor values."""
+"""Verify CoP math against known sensor values (in kg)."""
 
 import unittest
 
@@ -16,7 +16,7 @@ class TestCoPCalculator(unittest.TestCase):
 
     def test_centered_load(self):
         """Equal load on all corners → CoP at (0, 0)."""
-        sample = self.calc.compute(self._reading(1000, 1000, 1000, 1000))
+        sample = self.calc.compute(self._reading(10, 10, 10, 10))
         self.assertIsNotNone(sample)
         self.assertAlmostEqual(sample.cop_x, 0.0, places=5)
         self.assertAlmostEqual(sample.cop_y, 0.0, places=5)
@@ -34,7 +34,7 @@ class TestCoPCalculator(unittest.TestCase):
 
     def test_all_right(self):
         """All weight on right side → CoP at +BOARD_WIDTH/2."""
-        sample = self.calc.compute(self._reading(0, 1000, 0, 1000))
+        sample = self.calc.compute(self._reading(0, 10, 0, 10))
         self.assertIsNotNone(sample)
         self.assertAlmostEqual(sample.cop_x, BOARD_WIDTH / 2, places=5)
         self.assertAlmostEqual(sample.cop_y, 0.0, places=5)
@@ -49,7 +49,7 @@ class TestCoPCalculator(unittest.TestCase):
 
     def test_all_left(self):
         """All weight on left side → CoP at -BOARD_WIDTH/2."""
-        sample = self.calc.compute(self._reading(1000, 0, 1000, 0))
+        sample = self.calc.compute(self._reading(10, 0, 10, 0))
         self.assertIsNotNone(sample)
         self.assertAlmostEqual(sample.cop_x, -BOARD_WIDTH / 2, places=5)
         # Left foot: 20 kg, 50/50 front/back
@@ -63,20 +63,20 @@ class TestCoPCalculator(unittest.TestCase):
 
     def test_all_front(self):
         """All weight on front → CoP at +BOARD_LENGTH/2."""
-        sample = self.calc.compute(self._reading(1000, 1000, 0, 0))
+        sample = self.calc.compute(self._reading(10, 10, 0, 0))
         self.assertIsNotNone(sample)
         self.assertAlmostEqual(sample.cop_y, BOARD_LENGTH / 2, places=5)
         self.assertAlmostEqual(sample.cop_x, 0.0, places=5)
 
     def test_all_back(self):
         """All weight on back → CoP at -BOARD_LENGTH/2."""
-        sample = self.calc.compute(self._reading(0, 0, 1000, 1000))
+        sample = self.calc.compute(self._reading(0, 0, 10, 10))
         self.assertIsNotNone(sample)
         self.assertAlmostEqual(sample.cop_y, -BOARD_LENGTH / 2, places=5)
 
     def test_top_right_only(self):
         """All weight on top-right corner."""
-        sample = self.calc.compute(self._reading(0, 1000, 0, 0))
+        sample = self.calc.compute(self._reading(0, 10, 0, 0))
         self.assertIsNotNone(sample)
         self.assertAlmostEqual(sample.cop_x, BOARD_WIDTH / 2, places=5)
         self.assertAlmostEqual(sample.cop_y, BOARD_LENGTH / 2, places=5)
@@ -87,12 +87,12 @@ class TestCoPCalculator(unittest.TestCase):
 
     def test_low_load_returns_none(self):
         """Below minimum threshold → None."""
-        sample = self.calc.compute(self._reading(1, 1, 1, 1))
+        sample = self.calc.compute(self._reading(0.01, 0.01, 0.01, 0.01))
         self.assertIsNone(sample)
 
     def test_weight_distribution_asymmetric(self):
         """75% right, 25% left."""
-        sample = self.calc.compute(self._reading(500, 1500, 500, 1500))
+        sample = self.calc.compute(self._reading(5, 15, 5, 15))
         self.assertIsNotNone(sample)
         self.assertAlmostEqual(sample.pct_left, 25.0)
         self.assertAlmostEqual(sample.pct_right, 75.0)
@@ -109,21 +109,21 @@ class TestCoPCalculator(unittest.TestCase):
 
     def test_per_foot_front_back_asymmetric(self):
         """Left foot heel-heavy, right foot toe-heavy."""
-        # TL=200, TR=800, BL=800, BR=200 → total=2000
-        sample = self.calc.compute(self._reading(200, 800, 800, 200))
+        # TL=2, TR=8, BL=8, BR=2 → total=20kg
+        sample = self.calc.compute(self._reading(2, 8, 8, 2))
         self.assertIsNotNone(sample)
-        # Left foot: TL+BL=1000 → 10kg, front=200/1000=20%, back=80%
+        # Left foot: TL+BL=10kg, front=2/10=20%, back=80%
         self.assertAlmostEqual(sample.left_kg, 10.0)
         self.assertAlmostEqual(sample.left_pct_front, 20.0)
         self.assertAlmostEqual(sample.left_pct_back, 80.0)
-        # Right foot: TR+BR=1000 → 10kg, front=800/1000=80%, back=20%
+        # Right foot: TR+BR=10kg, front=8/10=80%, back=20%
         self.assertAlmostEqual(sample.right_kg, 10.0)
         self.assertAlmostEqual(sample.right_pct_front, 80.0)
         self.assertAlmostEqual(sample.right_pct_back, 20.0)
 
     def test_total_kg(self):
-        """Total weight calculation: sum / 100."""
-        sample = self.calc.compute(self._reading(2000, 2000, 2000, 2000))
+        """Total weight calculation: direct sum in kg."""
+        sample = self.calc.compute(self._reading(20, 20, 20, 20))
         self.assertIsNotNone(sample)
         self.assertAlmostEqual(sample.total_kg, 80.0)
 

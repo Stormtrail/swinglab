@@ -25,8 +25,8 @@ class SensorReading:
 
     @property
     def total_kg(self) -> float:
-        """Approximate kg — hid-wiimote outputs ~centinewtons, /100 ≈ kg."""
-        return self.total / 100.0
+        """Total weight in kg (sum of all 4 calibrated sensors)."""
+        return self.total
 
 
 class BoardBackend(ABC):

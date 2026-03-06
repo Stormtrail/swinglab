@@ -20,7 +20,7 @@ class SimulatorBackend(BoardBackend):
     """
 
     SWING_PERIOD = 3.0  # seconds for a full swing cycle
-    BASE_LOAD = 2000.0  # base load per sensor (~80 kg total / 4)
+    BASE_LOAD = 20.0  # base load per sensor in kg (~80 kg total / 4)
 
     def __init__(self) -> None:
         self._running = False
