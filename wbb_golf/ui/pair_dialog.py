@@ -5,7 +5,7 @@ import sys
 
 from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QLineEdit, QGroupBox, QMessageBox,
+    QLineEdit, QGroupBox, QMessageBox, QApplication,
 )
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
@@ -17,7 +17,7 @@ class PairDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Pair Wii Balance Board")
-        self.setMinimumWidth(500)
+        self.setMinimumWidth(520)
         self.setStyleSheet(
             "QDialog { background: #1a1a2e; color: white; }"
             "QLabel { color: white; }"
@@ -39,6 +39,8 @@ class PairDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
 
+        self._pin_text = ""  # store raw PIN for clipboard
+
         # --- PIN display section ---
         pin_group = QGroupBox("Your Pairing PIN")
         pin_layout = QVBoxLayout(pin_group)
@@ -55,6 +57,11 @@ class PairDialog(QDialog):
         self._mac_info.setAlignment(Qt.AlignCenter)
         self._mac_info.setStyleSheet("color: #888; font-size: 11px;")
         pin_layout.addWidget(self._mac_info)
+
+        # Copy button
+        copy_btn = QPushButton("Copy PIN to Clipboard")
+        copy_btn.clicked.connect(self._copy_pin)
+        pin_layout.addWidget(copy_btn, alignment=Qt.AlignCenter)
 
         layout.addWidget(pin_group)
 
@@ -83,7 +90,7 @@ class PairDialog(QDialog):
             "2. Open Windows Bluetooth settings (button below)",
             "3. Click 'Add device' then 'Bluetooth'",
             "4. Select 'Nintendo RVL-WBC-01' when it appears",
-            "5. When prompted for a PIN, type the code shown above",
+            "5. When prompted for a PIN, click 'Copy PIN' above and paste it (Ctrl+V)",
             "6. Once paired, close this dialog and click 'Connect Board'",
         ]
         for step in steps:
@@ -115,22 +122,43 @@ class PairDialog(QDialog):
         # --- Auto-detect MAC on open ---
         self._detect_mac()
 
+    def _set_pin(self, mac_hex: str) -> None:
+        """Compute and display the PIN for the given MAC."""
+        from ..board.bluetooth_windows import (
+            mac_to_wii_pin, mac_to_wii_pin_display, mac_has_zero_byte,
+            format_mac_display,
+        )
+
+        if mac_has_zero_byte(mac_hex):
+            self._pin_label.setText("Incompatible MAC")
+            self._pin_label.setStyleSheet(
+                "color: #ff6666; padding: 12px; font-size: 16px;"
+            )
+            self._mac_info.setText(
+                "Your Bluetooth MAC contains a 00 byte, which makes the "
+                "Wii PIN invalid. You may need a USB Bluetooth adapter "
+                "with a different MAC address."
+            )
+            self._pin_text = ""
+            return
+
+        self._pin_text = mac_to_wii_pin(mac_hex)
+        display = mac_to_wii_pin_display(mac_hex)
+
+        self._pin_label.setText(display)
+        self._pin_label.setStyleSheet("color: #66ccff; padding: 12px;")
+        pin_font = QFont("Consolas", 28, QFont.Bold)
+        self._pin_label.setFont(pin_font)
+        self._mac_info.setText(f"Adapter: {format_mac_display(mac_hex)}")
+
     def _detect_mac(self) -> None:
         """Try to auto-detect the host Bluetooth MAC and compute PIN."""
         try:
-            from ..board.bluetooth_windows import (
-                get_host_bluetooth_mac,
-                mac_to_wii_pin_display,
-                format_mac_display,
-            )
+            from ..board.bluetooth_windows import get_host_bluetooth_mac
             mac = get_host_bluetooth_mac()
             if mac:
-                pin = mac_to_wii_pin_display(mac)
-                self._pin_label.setText(pin)
-                self._mac_info.setText(
-                    f"Detected adapter: {format_mac_display(mac)}"
-                )
                 self._mac_input.setText(mac)
+                self._set_pin(mac)
             else:
                 self._pin_label.setText("Not detected")
                 self._pin_label.setStyleSheet(
@@ -154,14 +182,16 @@ class PairDialog(QDialog):
                 "Example: A1B2C3D4E5F6 or A1:B2:C3:D4:E5:F6",
             )
             return
+        self._set_pin(raw.upper())
 
-        from ..board.bluetooth_windows import mac_to_wii_pin_display, format_mac_display
-        pin = mac_to_wii_pin_display(raw.upper())
-        self._pin_label.setText(pin)
-        self._pin_label.setStyleSheet("color: #66ccff; padding: 12px;")
-        pin_font = QFont("Consolas", 28, QFont.Bold)
-        self._pin_label.setFont(pin_font)
-        self._mac_info.setText(f"MAC: {format_mac_display(raw.upper())}")
+    def _copy_pin(self) -> None:
+        """Copy the PIN to the system clipboard."""
+        if self._pin_text:
+            clipboard = QApplication.clipboard()
+            clipboard.setText(self._pin_text)
+            self._mac_info.setText(
+                self._mac_info.text() + "  —  PIN copied!"
+            )
 
     @staticmethod
     def _open_bt_settings() -> None:

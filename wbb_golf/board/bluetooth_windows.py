@@ -1,13 +1,15 @@
 """Windows Bluetooth helper for Wii Balance Board pairing.
 
 The Wii Balance Board requires a specific PIN during Bluetooth pairing.
-The PIN is the HOST Bluetooth adapter's MAC address with the bytes reversed.
+The PIN is the HOST Bluetooth adapter's MAC address with the bytes reversed,
+where each byte is converted to its character value.
+
 This matches the algorithm used by WiiBalanceWalker (32Feet.NET / WiimoteLib).
 
 Example:
-    Host MAC:  A1:B2:C3:D4:E5:F6
-    PIN bytes: F6 E5 D4 C3 B2 A1  (reversed)
-    PIN text:  the 6-byte string shown to the user for manual entry
+    Host MAC:      38:FC:98:3B:B4:DC
+    Reversed bytes: DC B4 3B 98 FC 38
+    PIN characters: Ü ´ ; ˜ ü 8
 """
 
 import subprocess
@@ -49,12 +51,8 @@ def _try_powershell_pnp() -> str | None:
             ["powershell", "-NoProfile", "-Command", ps_script],
             capture_output=True, text=True, timeout=10,
         )
-        # Instance ID looks like: BTHUSB\BthUsbInterface\5&AABBCCDDEEFF...
-        # Or we try another approach — get the address property
         if result.returncode == 0 and result.stdout.strip():
-            # Try to extract MAC from the instance ID
             instance_id = result.stdout.strip()
-            # Some adapters have MAC in the hardware ID
             mac = _extract_mac_from_id(instance_id)
             if mac:
                 return mac
@@ -83,7 +81,6 @@ def _try_registry() -> str | None:
     """Read the Bluetooth adapter MAC from the Windows registry."""
     try:
         import winreg
-        # The local Bluetooth address is stored as a REG_BINARY under BTHPORT
         key_path = r"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters"
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, key_path) as key:
             val, reg_type = winreg.QueryValueEx(key, "LocalDeviceAddress")
@@ -98,7 +95,6 @@ def _try_registry() -> str | None:
 
 def _extract_mac_from_id(instance_id: str) -> str | None:
     """Try to extract a 12-hex-digit MAC from a PnP instance ID."""
-    # Look for 12 consecutive hex digits
     match = re.search(r'[0-9A-Fa-f]{12}', instance_id)
     if match:
         return match.group(0).upper()
@@ -106,32 +102,42 @@ def _extract_mac_from_id(instance_id: str) -> str | None:
 
 
 def mac_to_wii_pin(mac_hex: str) -> str:
-    """Convert a MAC address string to the Wii Balance Board pairing PIN.
+    """Convert a MAC address to the Wii Balance Board pairing PIN.
 
-    The PIN is the MAC bytes in reverse order, displayed as a hex string
-    that the user types into the Windows Bluetooth pairing prompt.
+    The PIN is each byte of the MAC in reverse order, converted to its
+    character value. This matches WiiBalanceWalker's AddressToWiiPin().
 
     Args:
-        mac_hex: 12-character hex string, e.g. "A1B2C3D4E5F6"
+        mac_hex: 12-character hex string, e.g. "38FC983BB4DC"
 
     Returns:
-        The PIN string to enter during pairing, e.g. "F6E5D4C3B2A1"
+        The PIN as a character string, e.g. "Ü´;\\x98ü8"
     """
     mac_hex = mac_hex.replace(":", "").replace("-", "").upper()
-    # Split into byte pairs and reverse
     pairs = [mac_hex[i:i + 2] for i in range(0, 12, 2)]
-    return "".join(reversed(pairs))
+    # Reverse the byte order and convert each to its character value
+    return "".join(chr(int(pair, 16)) for pair in reversed(pairs))
+
+
+def mac_has_zero_byte(mac_hex: str) -> bool:
+    """Check if the MAC contains a 00 byte, which makes the PIN invalid.
+
+    WiiBalanceWalker rejects these because a null character in the PIN
+    string breaks the Bluetooth pairing protocol.
+    """
+    mac_hex = mac_hex.replace(":", "").replace("-", "").upper()
+    pairs = [mac_hex[i:i + 2] for i in range(0, 12, 2)]
+    return "00" in pairs
 
 
 def mac_to_wii_pin_display(mac_hex: str) -> str:
-    """Format the PIN for display with separating spaces for readability.
+    """Format the PIN for display, showing the actual characters.
 
-    Returns something like "F6 E5 D4 C3 B2 A1" which is easier to read
-    when typing into the Windows pairing dialog.
+    Returns the PIN characters that need to be entered during pairing.
+    Non-printable characters are shown as their Unicode representation.
     """
-    mac_hex = mac_hex.replace(":", "").replace("-", "").upper()
-    pairs = [mac_hex[i:i + 2] for i in range(0, 12, 2)]
-    return " ".join(reversed(pairs))
+    pin = mac_to_wii_pin(mac_hex)
+    return pin
 
 
 def format_mac_display(mac_hex: str) -> str:

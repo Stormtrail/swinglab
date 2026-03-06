@@ -137,10 +137,15 @@ class HidBackend(BoardBackend):
         self._send_report(bytes([RPT_DATA_REPORTING, 0x04, RPT_IN_BTN_EXT8]))
 
     def _send_report(self, data: bytes) -> None:
-        """Send an output report with 0x00 report-ID prefix for hidapi."""
+        """Send an output report to the Wiimote.
+
+        The first byte of data must be the Wiimote report ID (e.g. 0x11, 0x12).
+        The Wiimote uses numbered HID reports, so hidapi expects the report ID
+        as the first byte — no 0x00 prefix.
+        """
         if self._device is None:
             return
-        self._device.write(b"\x00" + data)
+        self._device.write(data)
 
     def _write_register(self, address: int, data: bytes) -> None:
         """Write data to a Wiimote register address."""
