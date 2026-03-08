@@ -28,13 +28,9 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install PyQt5 via Homebrew (macOS ARM64)
+      - name: Install PySide6 system deps (macOS)
         if: runner.os == 'macOS'
-        run: |
-          brew install pyqt@5
-          # Point pip at the Homebrew PyQt5 so PyInstaller can find it
-          PYQT_PATH="$(brew --prefix pyqt@5)/lib/python$(python3 -c 'import sys;print(f"{sys.version_info.major}.{sys.version_info.minor}")')/site-packages"
-          echo "$PYQT_PATH" > "$(python3 -c 'import site;print(site.getsitepackages()[0])')/pyqt5.pth"
+        run: echo "PySide6 installs via pip, no Homebrew needed"
 
       - name: Install dependencies
         run: pip install -r requirements-dev.txt

@@ -2,7 +2,7 @@
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt5.QtCore import Qt
+from PySide6.QtCore import Qt
 
 from ..board.base import BOARD_WIDTH, BOARD_LENGTH
 from ..processing.cop import CoPSample

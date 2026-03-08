@@ -4,7 +4,7 @@
 import argparse
 import sys
 
-from PyQt5.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication
 
 from wbb_golf.board.simulator import SimulatorBackend
 from wbb_golf.ui.main_window import MainWindow
@@ -25,7 +25,7 @@ def main():
     window = MainWindow(backend=backend, playback_file=args.playback)
     window.show()
 
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

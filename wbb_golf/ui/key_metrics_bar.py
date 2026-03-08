@@ -2,9 +2,9 @@
 
 import time
 
-from PyQt5.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QFrame, QMenu, QAction
-from PyQt5.QtGui import QFont, QFontMetrics
-from PyQt5.QtCore import Qt
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QFrame, QMenu
+from PySide6.QtGui import QAction, QFont, QFontMetrics
+from PySide6.QtCore import Qt
 
 from .metric_registry import METRIC_REGISTRY, MetricDef
 from .tile_config import load_tile_config, save_tile_config
@@ -183,13 +183,13 @@ class KeyMetricsBar(QWidget):
         action = QAction("Configure Tiles\u2026", self)
         action.triggered.connect(self._open_configure_dialog)
         menu.addAction(action)
-        menu.exec_(event.globalPos())
+        menu.exec(event.globalPos())
 
     def _open_configure_dialog(self) -> None:
         from .configure_tiles_dialog import ConfigureTilesDialog
 
         dlg = ConfigureTilesDialog(self._tile_keys, parent=self)
-        if dlg.exec_() == ConfigureTilesDialog.Accepted:
+        if dlg.exec() == ConfigureTilesDialog.Accepted:
             new_keys = dlg.selected_keys()
             self.rebuild(new_keys)
             save_tile_config(new_keys)

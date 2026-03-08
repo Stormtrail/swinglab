@@ -112,3 +112,46 @@ def test_store_too_few_landmarks():
     store = ClubHeadTrailStore()
     store.push_from_landmarks([SimpleNamespace(x=0.5, y=0.5, visibility=0.9)] * 10)
     assert store.point_count == 0
+
+
+# -- Decay / max_points -------------------------------------------------------
+
+def test_store_max_points_caps_trail():
+    store = ClubHeadTrailStore(max_points=5)
+    lms = _make_landmarks()
+    for _ in range(10):
+        store.push_from_landmarks(lms)
+    assert len(store.left_trail) == 5
+    assert len(store.right_trail) == 5
+
+
+def test_store_max_points_keeps_newest():
+    store = ClubHeadTrailStore(extension_factor=1.0, max_points=3)
+    for i in range(5):
+        lms = _make_landmarks({
+            LEFT_WRIST: {"x": 0.0, "y": float(i) / 10},
+            LEFT_HAND: {"x": 0.0, "y": float(i) / 10},
+        })
+        store.push_from_landmarks(lms)
+    trail = store.left_trail
+    assert len(trail) == 3
+    # Oldest kept should be frame 2 (y=0.2), newest frame 4 (y=0.4)
+    assert trail[0][1] == pytest.approx(0.2)
+    assert trail[-1][1] == pytest.approx(0.4)
+
+
+def test_store_max_points_setter():
+    store = ClubHeadTrailStore(max_points=100)
+    lms = _make_landmarks()
+    for _ in range(50):
+        store.push_from_landmarks(lms)
+    assert len(store.left_trail) == 50
+    # Shrink max — should trim immediately
+    store.max_points = 10
+    assert len(store.left_trail) == 10
+    assert len(store.right_trail) == 10
+
+
+def test_store_default_max_points():
+    store = ClubHeadTrailStore()
+    assert store.max_points == 90

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import (
+from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QDialogButtonBox, QApplication,
 )
-from PyQt5.QtCore import Qt
+from PySide6.QtCore import Qt
 
 from . import theme
 

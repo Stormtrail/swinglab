@@ -1,6 +1,6 @@
 """Tab container holding all visualization widgets."""
 
-from PyQt5.QtWidgets import QTabWidget
+from PySide6.QtWidgets import QTabWidget
 
 from ..processing.cop import CoPSample
 from ..processing.swing import SwingPhase

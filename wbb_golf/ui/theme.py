@@ -6,7 +6,7 @@ import json
 from enum import Enum
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, pyqtSignal
+from PySide6.QtCore import QObject, Signal
 
 
 class ThemeMode(Enum):
@@ -80,7 +80,7 @@ _current_mode: ThemeMode = ThemeMode.DARK
 
 class ThemeNotifier(QObject):
     """Singleton QObject that emits theme_changed when the mode switches."""
-    theme_changed = pyqtSignal()
+    theme_changed = Signal()
 
 
 _notifier: ThemeNotifier | None = None

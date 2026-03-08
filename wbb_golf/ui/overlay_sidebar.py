@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import QWidget, QVBoxLayout, QPushButton, QLabel
-from PyQt5.QtCore import Qt, pyqtSignal
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QPushButton, QLabel
+from PySide6.QtCore import Qt, Signal
 
 from . import theme
 
@@ -46,10 +46,10 @@ class _ToggleButton(QPushButton):
 class OverlaySidebar(QWidget):
     """40 px fixed-width vertical sidebar with overlay layer toggles."""
 
-    skeleton_toggled = pyqtSignal(bool)
-    com_toggled = pyqtSignal(bool)
-    angles_toggled = pyqtSignal(bool)
-    trail_toggled = pyqtSignal(bool)
+    skeleton_toggled = Signal(bool)
+    com_toggled = Signal(bool)
+    angles_toggled = Signal(bool)
+    trail_toggled = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)

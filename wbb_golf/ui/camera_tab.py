@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import QWidget, QVBoxLayout, QMenu, QAction, QPushButton
-from PyQt5.QtGui import QImage, QPixmap, QPainter, QPen, QColor, QFont
-from PyQt5.QtCore import Qt, QPointF, pyqtSignal
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QMenu, QPushButton
+from PySide6.QtGui import QAction, QImage, QPixmap, QPainter, QPen, QColor, QFont
+from PySide6.QtCore import Qt, QPointF, Signal
 
 from wbb_golf.camera.com_estimator import SEGMENTS, _get_point
 from wbb_golf.camera.annotations import ClubHeadTrailStore
@@ -40,9 +40,9 @@ _CONNECTIONS = [
 class CameraTabWidget(QWidget):
     """Displays the camera feed with skeleton overlay, angle text, and drawing tools."""
 
-    remove_requested = pyqtSignal(str)   # camera_id
-    pose_toggle_requested = pyqtSignal(str)  # camera_id
-    settings_requested = pyqtSignal(str)  # camera_id
+    remove_requested = Signal(str)   # camera_id
+    pose_toggle_requested = Signal(str)  # camera_id
+    settings_requested = Signal(str)  # camera_id
 
     def __init__(self, camera_id: str = "", parent=None) -> None:
         super().__init__(parent)
@@ -218,7 +218,7 @@ class CameraTabWidget(QWidget):
         if self._camera_id:
             remove_action = menu.addAction("Remove Camera")
 
-        action = menu.exec_(event.globalPos())
+        action = menu.exec(event.globalPos())
         if action == toggle_action:
             new_state = not all_visible
             self._skeleton_visible = new_state
@@ -243,25 +243,29 @@ class CameraTabWidget(QWidget):
         self._canvas.update()
 
     def _draw_trail(self, painter: QPainter, img_w: int, img_h: int) -> None:
-        """Draw left (cyan) and right (orange) club head trail polylines."""
+        """Draw left (cyan) and right (orange) club head trail with alpha decay."""
         for trail, color in [
             (self._trail_store.left_trail, QColor(0, 255, 255)),
             (self._trail_store.right_trail, QColor(255, 165, 0)),
         ]:
-            if len(trail) < 1:
+            n = len(trail)
+            if n < 1:
                 continue
-            pen = QPen(color, 2)
-            painter.setPen(pen)
-            painter.setBrush(Qt.NoBrush)
-            # Draw polyline connecting consecutive points
-            if len(trail) >= 2:
-                for k in range(len(trail) - 1):
+            # Draw segments with alpha fading: oldest = ~10% opacity, newest = 100%
+            if n >= 2:
+                for k in range(n - 1):
+                    # alpha ramps from 25 (oldest) to 255 (newest)
+                    alpha = int(25 + (230 * (k + 1)) / n)
+                    seg_color = QColor(color.red(), color.green(), color.blue(), alpha)
+                    pen = QPen(seg_color, 2)
+                    painter.setPen(pen)
+                    painter.setBrush(Qt.NoBrush)
                     x0 = int(trail[k][0] * img_w)
                     y0 = int(trail[k][1] * img_h)
                     x1 = int(trail[k + 1][0] * img_w)
                     y1 = int(trail[k + 1][1] * img_h)
                     painter.drawLine(x0, y0, x1, y1)
-            # Dot at latest position
+            # Solid dot at latest position
             last = trail[-1]
             lx = int(last[0] * img_w)
             ly = int(last[1] * img_h)

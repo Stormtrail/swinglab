@@ -1,7 +1,7 @@
 """Left/Right pressure distribution over time."""
 
 import pyqtgraph as pg
-from PyQt5.QtCore import Qt
+from PySide6.QtCore import Qt
 
 from ..processing.cop import CoPSample
 from . import theme

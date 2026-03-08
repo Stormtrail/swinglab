@@ -2,6 +2,7 @@
 
 import numpy as np
 import pyqtgraph as pg
+from PySide6.QtCore import Qt
 
 from ..board.base import BOARD_LENGTH
 from ..processing.cop import CoPSample
@@ -25,7 +26,7 @@ class BalanceTraceWidget(pg.PlotWidget):
 
         hl = BOARD_LENGTH / 2
         self.setYRange(-hl, hl)
-        self._zero_line = pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen("w", width=0.5, style=2))
+        self._zero_line = pg.InfiniteLine(pos=0, angle=0, pen=pg.mkPen("w", width=0.5, style=Qt.PenStyle.DashLine))
         self.addItem(self._zero_line)
 
         self._left_line = self.plot(pen=pg.mkPen("#66aaff", width=2), name="Left foot")
@@ -92,4 +93,4 @@ class BalanceTraceWidget(pg.PlotWidget):
         t = theme.current_theme()
         self.setBackground(t["plot_bg"])
         self.setTitle("Balance Trace (per-foot front/back)", color=t["plot_fg"])
-        self._zero_line.setPen(pg.mkPen(t["plot_grid"], width=0.5, style=2))
+        self._zero_line.setPen(pg.mkPen(t["plot_grid"], width=0.5, style=Qt.PenStyle.DashLine))

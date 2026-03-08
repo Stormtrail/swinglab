@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import socket
 
-from PyQt5.QtCore import QThread, pyqtSignal
+from PySide6.QtCore import QThread, Signal
 
 
 class NovaUDPTriggerThread(QThread):
@@ -15,8 +15,8 @@ class NovaUDPTriggerThread(QThread):
     a trigger event.
     """
 
-    trigger_received = pyqtSignal()
-    error = pyqtSignal(str)
+    trigger_received = Signal()
+    error = Signal(str)
 
     PORT = 8875
 

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import math
 
-from PyQt5.QtWidgets import QWidget
-from PyQt5.QtGui import QPainter, QPen, QColor, QPixmap
-from PyQt5.QtCore import Qt, QPointF
+from PySide6.QtWidgets import QWidget
+from PySide6.QtGui import QPainter, QPen, QColor, QPixmap
+from PySide6.QtCore import Qt, QPointF
 
 from wbb_golf.camera.annotations import (
     Annotation, AnnotationStore, DrawTool, NormPoint,

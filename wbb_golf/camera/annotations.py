@@ -52,10 +52,19 @@ def extrapolate_club_head(
 
 
 class ClubHeadTrailStore:
-    """Stores left and right club-head trail points across frames."""
+    """Stores left and right club-head trail points across frames.
 
-    def __init__(self, extension_factor: float = 2.5) -> None:
+    Points auto-expire after ``max_points`` to prevent unbounded growth.
+    The renderer can use the point index (0 = oldest, N-1 = newest) to
+    fade alpha from transparent to opaque.
+    """
+
+    DEFAULT_MAX_POINTS = 90  # ~3 seconds at 30 fps
+
+    def __init__(self, extension_factor: float = 2.5,
+                 max_points: int = DEFAULT_MAX_POINTS) -> None:
         self._extension_factor = extension_factor
+        self._max_points = max_points
         self._left: list[NormPoint] = []
         self._right: list[NormPoint] = []
 
@@ -71,6 +80,8 @@ class ClubHeadTrailStore:
                 lw.x, lw.y, lh.x, lh.y, self._extension_factor,
             )
             self._left.append(pt)
+            if len(self._left) > self._max_points:
+                self._left = self._left[-self._max_points:]
 
         rw = landmarks[RIGHT_WRIST]
         rh = landmarks[RIGHT_HAND]
@@ -79,10 +90,24 @@ class ClubHeadTrailStore:
                 rw.x, rw.y, rh.x, rh.y, self._extension_factor,
             )
             self._right.append(pt)
+            if len(self._right) > self._max_points:
+                self._right = self._right[-self._max_points:]
 
     def clear(self) -> None:
         self._left.clear()
         self._right.clear()
+
+    @property
+    def max_points(self) -> int:
+        return self._max_points
+
+    @max_points.setter
+    def max_points(self, value: int) -> None:
+        self._max_points = max(1, value)
+        if len(self._left) > self._max_points:
+            self._left = self._left[-self._max_points:]
+        if len(self._right) > self._max_points:
+            self._right = self._right[-self._max_points:]
 
     @property
     def left_trail(self) -> list[NormPoint]:

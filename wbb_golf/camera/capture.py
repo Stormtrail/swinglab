@@ -8,7 +8,7 @@ import urllib.request
 from dataclasses import dataclass
 
 import numpy as np
-from PyQt5.QtCore import QThread, pyqtSignal
+from PySide6.QtCore import QThread, Signal
 
 _MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
@@ -50,8 +50,8 @@ class CameraCaptureThread(QThread):
     the application works even when these packages are not installed.
     """
 
-    frame_ready = pyqtSignal(object)  # PoseFrame
-    error = pyqtSignal(str)
+    frame_ready = Signal(object)  # PoseFrame
+    error = Signal(str)
 
     def __init__(self, device_index: int = 0, target_fps: float = 30.0,
                  pose_enabled: bool = True, width: int | None = None,

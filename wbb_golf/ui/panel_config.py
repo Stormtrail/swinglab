@@ -5,7 +5,7 @@ from __future__ import annotations
 import struct
 from pathlib import Path
 
-from PyQt5.QtCore import QByteArray
+from PySide6.QtCore import QByteArray
 
 CONFIG_DIR = Path.home() / ".config" / "shanktuary"
 CONFIG_FILE = CONFIG_DIR / "dashboard_layout.dat"

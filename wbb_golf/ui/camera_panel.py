@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import (
+from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QPushButton, QLabel,
 )
-from PyQt5.QtCore import Qt, pyqtSignal
+from PySide6.QtCore import Qt, Signal
 
 from .camera_tab import CameraTabWidget
 from .overlay_sidebar import OverlaySidebar
@@ -21,8 +21,8 @@ class CameraPanel(QWidget):
     are connected; shows a horizontal splitter of 1-N cameras otherwise.
     """
 
-    camera_add_requested = pyqtSignal()
-    exit_review_requested = pyqtSignal()
+    camera_add_requested = Signal()
+    exit_review_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import time
 
-from PyQt5.QtWidgets import (
+from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QDockWidget, QMenu,
-    QAction, QSizePolicy, QPushButton,
+    QSizePolicy, QPushButton,
 )
-from PyQt5.QtCore import Qt, pyqtSignal
+from PySide6.QtGui import QAction
+from PySide6.QtCore import Qt, Signal
 
 from ..processing.cop import CoPSample
 from ..processing.swing import SwingPhase
@@ -82,10 +83,10 @@ def _make_dock(title: str, object_name: str, widget: QWidget) -> _UnclosableDock
 class DashboardContainer(QMainWindow):
     """Dock-based dashboard layout.  Same public API as the old QWidget version."""
 
-    camera_add_requested = pyqtSignal()
-    start_recording_requested = pyqtSignal()
-    stop_recording_requested = pyqtSignal()
-    exit_setup_requested = pyqtSignal()
+    camera_add_requested = Signal()
+    start_recording_requested = Signal()
+    stop_recording_requested = Signal()
+    exit_setup_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -245,7 +246,7 @@ class DashboardContainer(QMainWindow):
         reset_action = QAction("Reset Layout", self)
         reset_action.triggered.connect(self.reset_layout)
         menu.addAction(reset_action)
-        menu.exec_(event.globalPos())
+        menu.exec(event.globalPos())
 
     # --- Layout persistence ---
 

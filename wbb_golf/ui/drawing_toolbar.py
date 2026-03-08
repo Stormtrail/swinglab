@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import (
+from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QPushButton, QButtonGroup, QFrame,
 )
-from PyQt5.QtCore import pyqtSignal, Qt, QSize
-from PyQt5.QtGui import QColor, QPainter
+from PySide6.QtCore import Signal, Qt, QSize
+from PySide6.QtGui import QColor, QPainter
 
 from wbb_golf.camera.annotations import DrawTool
 from wbb_golf.ui import theme
@@ -53,12 +53,12 @@ class _ColorButton(QPushButton):
 class DrawingToolbar(QWidget):
     """Horizontal toolbar with drawing tool, color, undo, and clear buttons."""
 
-    tool_changed = pyqtSignal(object)   # DrawTool or None
-    color_changed = pyqtSignal(str)     # hex color
-    undo_clicked = pyqtSignal()
-    clear_clicked = pyqtSignal()
-    trail_toggled = pyqtSignal(bool)
-    clear_trail_clicked = pyqtSignal()
+    tool_changed = Signal(object)   # DrawTool or None
+    color_changed = Signal(str)     # hex color
+    undo_clicked = Signal()
+    clear_clicked = Signal()
+    trail_toggled = Signal(bool)
+    clear_trail_clicked = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)

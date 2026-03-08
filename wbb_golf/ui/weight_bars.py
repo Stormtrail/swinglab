@@ -1,7 +1,7 @@
 """Weight distribution bar chart and readout widget."""
 
-from PyQt5.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton
-from PyQt5.QtCore import Qt
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton
+from PySide6.QtCore import Qt
 
 from ..processing.cop import CoPSample
 from . import theme

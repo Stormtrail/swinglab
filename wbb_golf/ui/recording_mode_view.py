@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import (
+from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QSplitter, QPushButton,
     QStackedWidget, QLabel,
 )
-from PyQt5.QtCore import Qt, pyqtSignal
+from PySide6.QtCore import Qt, Signal
 
 from .camera_tab import CameraTabWidget
 from .overlay_sidebar import OverlaySidebar
@@ -101,10 +101,10 @@ class _DataSelectorPanel(QWidget):
 class RecordingModeView(QWidget):
     """Full-window recording mode: sidebar + cameras + data panel + transport."""
 
-    exit_review_requested = pyqtSignal()
-    start_recording_requested = pyqtSignal()
-    stop_recording_requested = pyqtSignal()
-    exit_setup_requested = pyqtSignal()
+    exit_review_requested = Signal()
+    start_recording_requested = Signal()
+    stop_recording_requested = Signal()
+    exit_setup_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)

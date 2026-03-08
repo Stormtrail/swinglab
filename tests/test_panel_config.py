@@ -3,7 +3,7 @@
 import struct
 
 import pytest
-from PyQt5.QtCore import QByteArray
+from PySide6.QtCore import QByteArray
 
 from wbb_golf.ui.panel_config import (
     save_dashboard_layout,

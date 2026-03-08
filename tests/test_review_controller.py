@@ -28,7 +28,7 @@ def _make_buffers(n_frames: int = 10, n_cams: int = 1) -> dict[str, list[Buffere
 @pytest.fixture()
 def qapp():
     """Provide a minimal QApplication for QObject-based tests."""
-    from PyQt5.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication
     app = QApplication.instance()
     if app is None:
         app = QApplication([])

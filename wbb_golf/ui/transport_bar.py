@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import QWidget, QHBoxLayout, QPushButton, QSlider, QLabel
-from PyQt5.QtCore import Qt, pyqtSignal
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QSlider, QLabel
+from PySide6.QtCore import Qt, Signal
 
 from . import theme
 
@@ -11,12 +11,12 @@ from . import theme
 class TransportBar(QWidget):
     """36 px fixed-height dark-themed transport control bar."""
 
-    play_pause_clicked = pyqtSignal()
-    step_forward_clicked = pyqtSignal()
-    step_backward_clicked = pyqtSignal()
-    seek_requested = pyqtSignal(int)
-    speed_changed = pyqtSignal(float)
-    exit_review_clicked = pyqtSignal()
+    play_pause_clicked = Signal()
+    step_forward_clicked = Signal()
+    step_backward_clicked = Signal()
+    seek_requested = Signal(int)
+    speed_changed = Signal(float)
+    exit_review_clicked = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)

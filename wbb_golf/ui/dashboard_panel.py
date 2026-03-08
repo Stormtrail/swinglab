@@ -1,10 +1,10 @@
 """Bordered tile container with optional mini-tab switching for the dashboard."""
 
-from PyQt5.QtWidgets import (
+from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QStackedWidget, QWidget, QSizePolicy,
 )
-from PyQt5.QtCore import Qt, pyqtSignal
+from PySide6.QtCore import Qt, Signal
 
 from . import theme
 
@@ -12,7 +12,7 @@ from . import theme
 class DashboardPanel(QFrame):
     """Bordered tile container with optional mini-tab switching."""
 
-    tab_add_requested = pyqtSignal()
+    tab_add_requested = Signal()
 
     def __init__(self, title: str = "", parent=None):
         super().__init__(parent)

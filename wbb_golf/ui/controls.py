@@ -1,7 +1,7 @@
 """Control panel with Connect, Record, and Playback buttons."""
 
-from PyQt5.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel
-from PyQt5.QtCore import pyqtSignal, Qt
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel
+from PySide6.QtCore import Signal, Qt
 
 from . import theme
 
@@ -9,14 +9,14 @@ from . import theme
 class ControlsWidget(QWidget):
     """Toolbar-style control panel emitting signals on user actions."""
 
-    pair_clicked = pyqtSignal()
-    connect_clicked = pyqtSignal()
-    record_clicked = pyqtSignal()
-    playback_clicked = pyqtSignal()
-    calibrate_clicked = pyqtSignal()
-    camera_clicked = pyqtSignal(bool)
-    nova_clicked = pyqtSignal(bool)
-    details_clicked = pyqtSignal(bool)
+    pair_clicked = Signal()
+    connect_clicked = Signal()
+    record_clicked = Signal()
+    playback_clicked = Signal()
+    calibrate_clicked = Signal()
+    camera_clicked = Signal(bool)
+    nova_clicked = Signal(bool)
+    details_clicked = Signal(bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)

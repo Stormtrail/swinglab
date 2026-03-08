@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
-from PyQt5.QtCore import QObject, QTimer, pyqtSignal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from ..camera.frame_buffer import BufferedFrame
 
@@ -24,9 +24,9 @@ class ReviewFrame:
 class ReviewController(QObject):
     """Drives frame-accurate seek / play / pause / step over buffered or file-backed frames."""
 
-    frame_changed = pyqtSignal(list)          # list[ReviewFrame]
-    playback_finished = pyqtSignal()
-    position_changed = pyqtSignal(int, int)   # (current_frame, total_frames)
+    frame_changed = Signal(list)          # list[ReviewFrame]
+    playback_finished = Signal()
+    position_changed = Signal(int, int)   # (current_frame, total_frames)
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)

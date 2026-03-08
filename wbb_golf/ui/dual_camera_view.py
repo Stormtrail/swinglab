@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import (
+from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QSplitter,
 )
-from PyQt5.QtCore import Qt, pyqtSignal
+from PySide6.QtCore import Qt, Signal
 
 from .camera_tab import CameraTabWidget
 from .overlay_sidebar import OverlaySidebar
@@ -17,7 +17,7 @@ from . import theme
 class DualCameraView(QWidget):
     """Composite widget: OverlaySidebar + 1-2 camera splitter + REC indicator + TransportBar."""
 
-    exit_review_requested = pyqtSignal()
+    exit_review_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)

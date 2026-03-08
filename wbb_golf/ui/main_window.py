@@ -4,8 +4,8 @@ import glob
 import os
 import sys
 
-from PyQt5.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog
-from PyQt5.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog
+from PySide6.QtCore import Qt, QTimer
 
 from ..board.base import BoardBackend
 from ..board.simulator import SimulatorBackend
@@ -196,13 +196,26 @@ class MainWindow(QMainWindow):
         if sys.platform == "win32":
             from .pair_dialog import PairDialog
             dlg = PairDialog(self)
-            dlg.exec_()
+            dlg.exec()
         else:
             self._controls.set_status(
                 "Use your OS Bluetooth settings to pair", "orange"
             )
 
     def _on_connect(self) -> None:
+        try:
+            # Try DIY force plate first (ESP32 serial)
+            from ..board.serial_backend import SerialBackend, find_esp32_port
+            if find_esp32_port() is not None:
+                backend = SerialBackend()
+                self._start_backend(backend)
+                self._controls.set_status("Force plate active", "#00cc66")
+                return
+        except ImportError:
+            pass  # pyserial not installed
+        except Exception:
+            pass  # no ESP32 found, fall through to WBB
+
         try:
             if sys.platform == "linux":
                 from ..board.evdev_backend import EvdevBackend
@@ -470,7 +483,7 @@ class MainWindow(QMainWindow):
         """Show camera picker dialog and return (device_index, label) or None."""
         from .camera_picker_dialog import CameraPickerDialog
         dlg = CameraPickerDialog(self, exclude_indices=exclude_indices)
-        if dlg.exec_() == QDialog.Accepted:
+        if dlg.exec() == QDialog.Accepted:
             return dlg.selected_camera()
         return None
 
@@ -579,7 +592,7 @@ class MainWindow(QMainWindow):
             return
         w, h, fps = self._camera_mgr.get_settings(camera_id)
         dlg = CameraSettingsDialog(w, h, fps, parent=self)
-        if dlg.exec_() == QDialog.Accepted:
+        if dlg.exec() == QDialog.Accepted:
             nw, nh, nfps = dlg.selected_settings()
             self._camera_mgr.update_camera_settings(camera_id, nw, nh, nfps)
             self._controls.set_status(
@@ -824,6 +837,9 @@ class MainWindow(QMainWindow):
         self._viz_tabs.set_nova_connection(connected, text)
         if connected:
             self._controls.set_status("Nova connected", "#00cc66")
+            # Start pre-roll so auto-trigger works from any mode
+            if self._cop_preroll is None:
+                self._start_preroll()
         # Update auto-armed indicator in recording studio
         rv = self._viz_tabs.recording_view
         if rv is not None and not self._auto_capture_active:
@@ -855,10 +871,7 @@ class MainWindow(QMainWindow):
 
     def _on_udp_trigger(self) -> None:
         """Handle UDP trigger from Nova — auto-capture a swing."""
-        # Guard: skip if not in recording studio, already recording, in review,
-        # or auto-capture already in progress
-        if not self._viz_tabs.is_recording_mode:
-            return
+        # Guard: skip if already recording, in review, or auto-capture in progress
         if self._recorder is not None:
             return
         if self._review_ctrl is not None:
@@ -920,7 +933,40 @@ class MainWindow(QMainWindow):
         rv = self._viz_tabs.recording_view
         if rv is not None:
             rv.set_auto_capture_state(False)
-        self._on_stop_record()
+
+        if self._viz_tabs.is_recording_mode:
+            # In recording studio — full stop with review
+            self._on_stop_record()
+        else:
+            # On normal dashboard — just save and re-arm
+            self._on_stop_record_quiet()
+
+    def _on_stop_record_quiet(self) -> None:
+        """Save recording without entering review mode (dashboard auto-trigger)."""
+        if self._recorder:
+            path = self._recorder.stop()
+            self._recorder = None
+            vid_count = 0
+            for rec in self._video_recorders.values():
+                rec.stop()
+                vid_count += 1
+            self._video_recorders.clear()
+            shots_path = None
+            if self._shot_recorder:
+                shots_path = self._shot_recorder.stop()
+                self._shot_recorder = None
+            # Discard frame buffers (no review on dashboard)
+            self._viz_tabs.stop_frame_buffering()
+
+            msg = f"Saved: {path}"
+            if vid_count:
+                msg += f" + {vid_count} video(s)"
+            if shots_path:
+                msg += " + shots"
+            self._controls.set_status(msg, "#cccc00")
+
+        # Re-arm pre-roll for the next shot
+        self._start_preroll()
 
     def _show_playback_video_frame(self) -> None:
         """Read and display the next frame from the companion video."""

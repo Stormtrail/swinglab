@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from PyQt5.QtCore import QThread, pyqtSignal
+from PySide6.QtCore import QThread, Signal
 
 from .data_types import NovaShot, _first_numeric
 
@@ -330,10 +330,10 @@ def _maybe_enrich_with_ogc(payload: str) -> str:
 class NovaConnectionThread(QThread):
     """Background thread that discovers and streams data from a Nova launch monitor."""
 
-    shot_received = pyqtSignal(object)       # NovaShot
-    connection_changed = pyqtSignal(bool)     # True=connected, False=disconnected
-    error = pyqtSignal(str)
-    status_message = pyqtSignal(str)
+    shot_received = Signal(object)       # NovaShot
+    connection_changed = Signal(bool)     # True=connected, False=disconnected
+    error = Signal(str)
+    status_message = Signal(str)
 
     def __init__(
         self,

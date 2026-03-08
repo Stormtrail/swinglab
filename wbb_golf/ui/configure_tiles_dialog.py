@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import (
+from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QVBoxLayout, QListWidget, QListWidgetItem,
     QPushButton, QLabel, QDialogButtonBox,
 )
-from PyQt5.QtCore import Qt
+from PySide6.QtCore import Qt
 
 from .metric_registry import METRIC_REGISTRY, ALL_CATEGORIES
 from .tile_config import DEFAULT_TILES

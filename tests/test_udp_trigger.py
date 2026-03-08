@@ -5,7 +5,7 @@ import threading
 import time
 
 import pytest
-from PyQt5.QtCore import Qt
+from PySide6.QtCore import Qt
 
 from wbb_golf.launch_monitor.udp_trigger import NovaUDPTriggerThread
 

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PyQt5.QtWidgets import QWidget, QLabel
-from PyQt5.QtCore import QTimer
+from PySide6.QtWidgets import QWidget, QLabel
+from PySide6.QtCore import QTimer
 
 
 class RecordingIndicator(QLabel):

@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 from dataclasses import dataclass, field
 
-from PyQt5.QtCore import QObject, pyqtSignal
+from PySide6.QtCore import QObject, Signal
 
 from .capture import CameraCaptureThread, PoseFrame
 from .pose_processor import PoseProcessor
@@ -28,8 +28,8 @@ class CameraSlot:
 class CameraManager(QObject):
     """Owns multiple camera slots and routes frames by camera_id."""
 
-    frame_ready = pyqtSignal(str, object, object)  # (camera_id, PoseFrame, GolfPoseResult|None)
-    camera_error = pyqtSignal(str, str)             # (camera_id, error_message)
+    frame_ready = Signal(str, object, object)  # (camera_id, PoseFrame, GolfPoseResult|None)
+    camera_error = Signal(str, str)             # (camera_id, error_message)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
