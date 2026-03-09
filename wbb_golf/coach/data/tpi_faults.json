@@ -1,0 +1,67 @@
+{
+  "source": "Titleist Performance Institute Big 12 Body-Swing Correlations",
+  "faults": {
+    "early_extension": {
+      "name": "Early Extension",
+      "description": "Hips thrust toward the ball during the downswing, causing the spine to stand up.",
+      "tpi_screen": "overhead_deep_squat",
+      "body_correlation": "Inability to perform overhead deep squat or toe touch test failure correlates 6x with early extension.",
+      "odds_ratio": 6.0,
+      "force_plate_indicators": {
+        "spine_angle_decrease": "> 5 degrees from address to impact",
+        "cop_forward_shift": "Excessive forward CoP shift during downswing"
+      }
+    },
+    "loss_of_posture": {
+      "name": "Loss of Posture",
+      "description": "Spine angle changes significantly during the swing, losing the angles established at address.",
+      "tpi_screen": "bridge_with_leg_extension",
+      "body_correlation": "Right bridge with leg extension failure correlates 6x with loss of posture.",
+      "odds_ratio": 6.0,
+      "force_plate_indicators": {
+        "spine_angle_change": "> 8 degrees change during downswing"
+      }
+    },
+    "sway": {
+      "name": "Sway",
+      "description": "Excessive lateral body movement away from the target during the backswing.",
+      "tpi_screen": "single_leg_balance",
+      "body_correlation": "Poor single-leg balance on trail leg correlates with sway.",
+      "odds_ratio": 3.5,
+      "force_plate_indicators": {
+        "lateral_cop_shift": "CoP moves > 60% of stance width laterally during backswing",
+        "com_sway": "Center of mass moves excessively off trail hip"
+      }
+    },
+    "slide": {
+      "name": "Slide",
+      "description": "Excessive lateral body movement toward the target during the downswing.",
+      "tpi_screen": "single_leg_balance",
+      "body_correlation": "Poor single-leg balance on lead leg correlates with slide.",
+      "odds_ratio": 3.0,
+      "force_plate_indicators": {
+        "lateral_cop_shift": "CoP moves excessively toward target before rotation"
+      }
+    },
+    "reverse_pivot": {
+      "name": "Reverse Pivot",
+      "description": "Weight stays on the lead foot during the backswing instead of shifting to the trail foot.",
+      "tpi_screen": "pelvic_rotation",
+      "body_correlation": "Limited pelvic rotation correlates with reverse pivot.",
+      "odds_ratio": 4.0,
+      "force_plate_indicators": {
+        "peak_trail_weight": "< 52% weight on trail foot at top of backswing"
+      }
+    },
+    "hanging_back": {
+      "name": "Hanging Back",
+      "description": "Weight stays on the trail foot through impact instead of transferring to the lead foot.",
+      "tpi_screen": "lower_quarter_rotation",
+      "body_correlation": "Limited lower body rotation or hip mobility.",
+      "odds_ratio": 3.0,
+      "force_plate_indicators": {
+        "lead_weight_at_impact": "< 60% weight on lead foot at impact"
+      }
+    }
+  }
+}

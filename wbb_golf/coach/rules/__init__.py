@@ -1,0 +1,1 @@
+"""Swing fault detection rules."""

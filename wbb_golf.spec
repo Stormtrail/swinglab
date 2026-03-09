@@ -36,7 +36,10 @@ a = Analysis(
     ["run.py"],
     pathex=[],
     binaries=binaries,
-    datas=[],
+    datas=[
+        (os.path.join("wbb_golf", "coach", "data", "*.json"), os.path.join("wbb_golf", "coach", "data")),
+        (os.path.join("wbb_golf", "obs", "overlay.html"), os.path.join("wbb_golf", "obs")),
+    ],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

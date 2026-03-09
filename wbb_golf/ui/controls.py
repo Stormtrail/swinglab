@@ -17,6 +17,7 @@ class ControlsWidget(QWidget):
     camera_clicked = Signal(bool)
     nova_clicked = Signal(bool)
     details_clicked = Signal(bool)
+    obs_clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -61,6 +62,11 @@ class ControlsWidget(QWidget):
         self._details_btn.setCheckable(True)
         self._details_btn.clicked.connect(self._on_details_toggle)
         layout.addWidget(self._details_btn)
+
+        self._obs_btn = QPushButton("OBS")
+        self._obs_btn.setToolTip("Configure OBS stream overlay")
+        self._obs_btn.clicked.connect(self.obs_clicked.emit)
+        layout.addWidget(self._obs_btn)
 
         self._theme_btn = QPushButton()
         self._theme_btn.setFixedSize(28, 28)

@@ -161,6 +161,16 @@ def _build_registry() -> dict[str, MetricDef]:
                   _fmt_suffix(".0f", "\u00b0"), _const_color(None)),
         MetricDef("stance_width", "Stance (mm)", "Force Plate",
                   _fmt(".0f"), _const_color(None)),
+        MetricDef("force_bw", "Force (BW)", "Force Plate",
+                  _fmt_suffix(".2f", "x"),
+                  _threshold_color([(1.2, "#00cc66"), (1.5, "#cccc00")], "#cc3333")),
+        MetricDef("bodyweight_kg", "Body Wt (kg)", "Force Plate",
+                  _fmt(".1f"), _const_color(None)),
+        MetricDef("rms_sway", "RMS Sway (mm)", "Force Plate",
+                  _fmt(".1f"),
+                  _threshold_color([(5, "#00cc66"), (15, "#cccc00")], "#cc3333")),
+        MetricDef("cop_path_length", "Path Len (mm)", "Force Plate",
+                  _fmt(".0f"), _const_color(None)),
 
         # ---- Nova Ball ----
         MetricDef("ball_speed", "Ball (mph)", "Nova Ball",

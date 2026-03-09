@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, QTimer
 
 from ..board.base import BoardBackend
 from ..board.simulator import SimulatorBackend
-from ..processing.cop import CoPCalculator
+from ..processing.cop import CoPCalculator, BodyWeightNormalizer, CoPStabilityMetric
 from ..processing.swing import SwingDetector
 from ..processing.velocity import VelocityCalculator
 from ..processing.stance import StanceCalibrator, CalibrationState
@@ -50,6 +50,18 @@ except ImportError:
 
 from ..recording.cop_preroll import CoPPreRollBuffer
 
+# Optional OBS overlay
+_OBS_AVAILABLE = False
+try:
+    from ..obs.server import OBSOverlayServer
+    _OBS_AVAILABLE = True
+except ImportError:
+    pass
+
+# Swing Coach
+from ..coach.collector import SwingCoachCollector
+from ..coach.analyzer import SwingAnalyzer
+
 
 class MainWindow(QMainWindow):
     """Top-level window: tiled dashboard + key metrics bar + controls, polled at 60 Hz."""
@@ -69,6 +81,8 @@ class MainWindow(QMainWindow):
         self._stance_calib = StanceCalibrator()
         self._compression_calc = CompressionCalculator()
         self._torque_calc = TorqueCalculator()
+        self._bw_norm = BodyWeightNormalizer()
+        self._cop_stability = CoPStabilityMetric()
         self._recorder: SwingRecorder | None = None
         self._playback: PlaybackController | None = None
         self._camera_mgr: CameraManager | None = None if not _CAMERA_AVAILABLE else None
@@ -87,6 +101,18 @@ class MainWindow(QMainWindow):
         self._auto_capture_timer: QTimer | None = None
         self._auto_capture_active: bool = False
         self._nova_connected: bool = False
+
+        # OBS overlay server
+        self._obs: OBSOverlayServer | None = None
+        if _OBS_AVAILABLE:
+            self._obs = OBSOverlayServer()
+            self._obs.start()
+
+        # Swing Coach
+        self._coach_collector = SwingCoachCollector()
+        self._coach_analyzer = SwingAnalyzer()
+        self._coach_collector.swing_complete.connect(self._coach_analyzer.analyze)
+        self._coach_analyzer.analysis_ready.connect(self._on_coach_analysis)
 
         # --- Widgets ---
         central = QWidget()
@@ -131,6 +157,10 @@ class MainWindow(QMainWindow):
         self._controls.camera_clicked.connect(self._on_camera_toggle)
         self._controls.nova_clicked.connect(self._on_nova_toggle)
         self._controls.details_clicked.connect(self._on_details_toggle)
+        self._controls.obs_clicked.connect(self._on_obs_settings)
+
+        # Coach panel settings
+        self._viz_tabs.coach_panel.settings_requested.connect(self._on_coach_settings)
 
         # Recording view signals (forwarded through DashboardContainer)
         self._viz_tabs.start_recording_requested.connect(self._on_start_recording)
@@ -424,6 +454,18 @@ class MainWindow(QMainWindow):
         velocity = self._velocity_calc.update(sample)
         self._stance_calib.update(sample)
 
+        # Body-weight normalization: auto-calibrate during quiet standing
+        if not self._bw_norm.is_calibrated:
+            self._bw_norm.feed(sample.total_kg)
+            if self._bw_norm.is_calibrated:
+                # Set noise floor to 5% BW (Cleland et al. 2023)
+                self._cop_calc.set_noise_floor_from_bodyweight(
+                    self._bw_norm.bodyweight_kg)
+        sample.force_bw = self._bw_norm.normalize(sample.total_kg)
+
+        # CoP stability tracking (RMS sway + path length)
+        self._cop_stability.update(sample.cop_x, sample.cop_y)
+
         compression_result = self._compression_calc.update(sample, phase, velocity)
 
         self._viz_tabs.update(sample, phase)
@@ -452,6 +494,11 @@ class MainWindow(QMainWindow):
             "left_kg": sample.left_kg,
             "right_kg": sample.right_kg,
             "torque_nm": torque_result.torque_nm,
+            # Per-sensor values for OBS heatmap
+            "sensor_tl": sample.raw.top_left,
+            "sensor_tr": sample.raw.top_right,
+            "sensor_bl": sample.raw.bottom_left,
+            "sensor_br": sample.raw.bottom_right,
         }
         if velocity:
             values.update(
@@ -464,11 +511,31 @@ class MainWindow(QMainWindow):
                 compression=compression_result.peak_force_ratio,
                 comp_angle=compression_result.angle_deg,
             )
+        if self._bw_norm.is_calibrated:
+            values["force_bw"] = sample.force_bw
+            values["bodyweight_kg"] = self._bw_norm.bodyweight_kg
+        if self._cop_stability.sample_count > 10:
+            values["rms_sway"] = self._cop_stability.rms_sway_mm
+            values["cop_path_length"] = self._cop_stability.path_length_mm
         if self._stance_calib.stance_width_mm is not None:
             values["stance_width"] = self._stance_calib.stance_width_mm
         values.update(self._last_nova_values)
         values.update(self._last_pose_values)
         self._key_metrics.update_values(values)
+
+        # Push to OBS overlay
+        if self._obs is not None:
+            self._obs.push(values)
+
+        # Feed Swing Coach collector
+        self._coach_collector.feed(
+            sample, phase,
+            velocity=velocity,
+            torque=torque_result,
+            compression=compression_result,
+        )
+        if self._bw_norm.is_calibrated:
+            self._coach_collector.set_bodyweight(self._bw_norm.bodyweight_kg)
 
         # Update stance calibration UI
         if self._stance_calib.state not in (CalibrationState.IDLE, CalibrationState.DONE):
@@ -623,6 +690,18 @@ class MainWindow(QMainWindow):
                 "spine_angle": result.spine_angle_deg,
                 "com_sway": result.com_sway_mm,
             }
+            # Serialize landmarks for OBS skeleton overlay
+            if landmarks is not None:
+                self._last_pose_values["_landmarks"] = [
+                    [lm.x, lm.y, lm.visibility] for lm in landmarks
+                ]
+            # Feed pose data to Swing Coach
+            self._coach_collector.feed_pose(
+                self._swing_detector.phase,
+                spine_angle=result.spine_angle_deg,
+                x_factor=result.x_factor_deg,
+                com_sway_mm=result.com_sway_mm,
+            )
 
     def _on_camera_error_multi(self, camera_id: str, msg: str) -> None:
         self._controls.set_status(f"{camera_id}: {msg}", "#cc3333")
@@ -800,6 +879,29 @@ class MainWindow(QMainWindow):
     def _on_details_toggle(self, show: bool) -> None:
         self._details_drawer.setVisible(show)
 
+    def _on_coach_analysis(self, analysis) -> None:
+        """Handle completed swing analysis from the coach."""
+        self._viz_tabs.coach_panel.update_analysis(analysis)
+        summary = self._coach_analyzer.session.summarize()
+        self._viz_tabs.coach_panel.update_session(summary)
+        # Update narrative if it arrives later
+        if analysis.llm_narrative:
+            self._viz_tabs.coach_panel.update_narrative(analysis.llm_narrative)
+
+    def _on_coach_settings(self) -> None:
+        from .coach_settings_dialog import CoachSettingsDialog
+        dlg = CoachSettingsDialog(self._coach_analyzer, parent=self)
+        dlg.exec()
+
+    def _on_obs_settings(self) -> None:
+        if not _OBS_AVAILABLE:
+            return
+        if self._obs is None:
+            self._obs = OBSOverlayServer()
+        from .obs_settings_dialog import OBSSettingsDialog
+        dlg = OBSSettingsDialog(self._obs, parent=self)
+        dlg.exec()
+
     def _on_nova_shot(self, shot) -> None:
         self._viz_tabs.add_nova_shot(shot)
         self._weight_bars.set_last_shot(shot)
@@ -822,6 +924,8 @@ class MainWindow(QMainWindow):
             "club_lie": club.lie,
             "smash_factor": club.smash_factor,
         }
+        # Feed to Swing Coach
+        self._coach_collector.feed_nova(self._last_nova_values)
         # Lazy-init shot recorder if recording is active
         if self._recorder and self._shot_recorder is None and _NOVA_AVAILABLE:
             tag = self._recorder.timestamp_tag
@@ -1008,4 +1112,7 @@ class MainWindow(QMainWindow):
             self._recorder.stop()
         if self._backend and self._backend.is_open:
             self._backend.close()
+        if self._obs is not None:
+            self._obs.stop()
+            self._obs = None
         super().closeEvent(event)

@@ -11,5 +11,6 @@ venv/
 .env
 *.so
 *.dylib
-data/
+/data/
+!wbb_golf/coach/data/
 *.bkup

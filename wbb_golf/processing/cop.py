@@ -1,6 +1,7 @@
 """Center of Pressure calculation from Wii Balance Board sensor data."""
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, field
 
 from ..board.base import SensorReading, BOARD_WIDTH, BOARD_LENGTH
 
@@ -24,19 +25,151 @@ class CoPSample:
     left_pct_back: float = 0.0
     right_pct_front: float = 0.0  # % of right foot's weight on front sensor
     right_pct_back: float = 0.0
+    # Body-weight normalized force (requires calibrated bodyweight)
+    force_bw: float = 0.0         # total force as fraction of bodyweight (1.0 = 1 BW)
+
+
+class BodyWeightNormalizer:
+    """Establishes bodyweight baseline and normalizes forces to %BW.
+
+    Based on Castro et al. 2015 and Amick et al. 2023 — forces should be
+    expressed relative to body weight for meaningful comparison across golfers.
+
+    Call ``calibrate()`` to set BW from a quiet standing period, then
+    ``normalize()`` on each sample to get force as a fraction of BW.
+    """
+
+    QUIET_STANDING_SAMPLES = 60  # ~1 second at 60 Hz
+
+    def __init__(self) -> None:
+        self._samples: list[float] = []
+        self._bodyweight_kg: float = 0.0
+        self._calibrated = False
+
+    @property
+    def bodyweight_kg(self) -> float:
+        return self._bodyweight_kg
+
+    @property
+    def is_calibrated(self) -> bool:
+        return self._calibrated
+
+    def feed(self, total_kg: float) -> None:
+        """Feed a quiet-standing sample to build the baseline."""
+        if self._calibrated:
+            return
+        self._samples.append(total_kg)
+        if len(self._samples) >= self.QUIET_STANDING_SAMPLES:
+            self._bodyweight_kg = sum(self._samples) / len(self._samples)
+            self._calibrated = True
+
+    def calibrate(self, bodyweight_kg: float) -> None:
+        """Manually set bodyweight (e.g. from user input or scale)."""
+        self._bodyweight_kg = bodyweight_kg
+        self._calibrated = True
+
+    def normalize(self, total_kg: float) -> float:
+        """Return force as fraction of bodyweight (1.0 = 1 BW)."""
+        if not self._calibrated or self._bodyweight_kg <= 0:
+            return 0.0
+        return total_kg / self._bodyweight_kg
+
+    def reset(self) -> None:
+        self._samples.clear()
+        self._bodyweight_kg = 0.0
+        self._calibrated = False
+
+
+class CoPStabilityMetric:
+    """Computes RMS sway and path length from CoP samples.
+
+    Based on Amick et al. 2023 — RMS of CoP displacement is the standard
+    metric for postural stability on a force plate. Lower RMS = more stable.
+
+    Path length (total distance traveled by CoP) captures how much
+    corrective movement the golfer makes during stance.
+    """
+
+    def __init__(self, window: int = 900) -> None:
+        """window: number of samples to accumulate (900 = 15s at 60Hz,
+        per Amick et al. recommendation of middle 15s of a 30s trial)."""
+        self._window = window
+        self._x_buf: list[float] = []
+        self._y_buf: list[float] = []
+        self._path_length: float = 0.0
+
+    def update(self, cop_x: float, cop_y: float) -> None:
+        if self._x_buf:
+            dx = cop_x - self._x_buf[-1]
+            dy = cop_y - self._y_buf[-1]
+            self._path_length += math.sqrt(dx * dx + dy * dy)
+
+        self._x_buf.append(cop_x)
+        self._y_buf.append(cop_y)
+
+        if len(self._x_buf) > self._window:
+            self._x_buf.pop(0)
+            self._y_buf.pop(0)
+
+    @property
+    def rms_sway_mm(self) -> float:
+        """RMS displacement from mean CoP position, in mm."""
+        n = len(self._x_buf)
+        if n < 2:
+            return 0.0
+        mean_x = sum(self._x_buf) / n
+        mean_y = sum(self._y_buf) / n
+        ss = sum((x - mean_x) ** 2 + (y - mean_y) ** 2
+                 for x, y in zip(self._x_buf, self._y_buf))
+        return math.sqrt(ss / n)
+
+    @property
+    def path_length_mm(self) -> float:
+        """Total CoP path length in mm over the window."""
+        return self._path_length
+
+    @property
+    def sample_count(self) -> int:
+        return len(self._x_buf)
+
+    def reset(self) -> None:
+        self._x_buf.clear()
+        self._y_buf.clear()
+        self._path_length = 0.0
 
 
 class CoPCalculator:
-    """Computes CoP and weight distribution from raw sensor readings."""
+    """Computes CoP and weight distribution from raw sensor readings.
+
+    Noise gate: readings below ``noise_floor_kg`` are zeroed out per-sensor
+    before CoP computation. Based on Cleland et al. 2023 recommendation
+    of a 5% body-mass threshold to exclude sensor noise.
+    """
 
     MIN_TOTAL = 0.5  # minimum total load in kg to compute valid CoP
 
+    def __init__(self, noise_floor_kg: float = 0.0) -> None:
+        self._noise_floor = noise_floor_kg
+
+    @property
+    def noise_floor_kg(self) -> float:
+        return self._noise_floor
+
+    @noise_floor_kg.setter
+    def noise_floor_kg(self, value: float) -> None:
+        self._noise_floor = max(0.0, value)
+
+    def set_noise_floor_from_bodyweight(self, bodyweight_kg: float) -> None:
+        """Set noise floor to 5% of body weight (Cleland et al. 2023)."""
+        self._noise_floor = bodyweight_kg * 0.05
+
     def compute(self, reading: SensorReading) -> CoPSample | None:
         """Compute CoP from a sensor reading. Returns None if total load is too low."""
-        tl = reading.top_left
-        tr = reading.top_right
-        bl = reading.bottom_left
-        br = reading.bottom_right
+        nf = self._noise_floor
+        tl = reading.top_left if reading.top_left >= nf else 0.0
+        tr = reading.top_right if reading.top_right >= nf else 0.0
+        bl = reading.bottom_left if reading.bottom_left >= nf else 0.0
+        br = reading.bottom_right if reading.bottom_right >= nf else 0.0
         total = tl + tr + bl + br
 
         if total < self.MIN_TOTAL:

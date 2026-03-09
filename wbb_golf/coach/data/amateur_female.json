@@ -1,0 +1,63 @@
+{
+  "source": "TrackMan Female Amateur Averages by Handicap",
+  "gender": "female",
+  "level": "amateur",
+  "handicap_groups": {
+    "scratch": {
+      "handicap_range": [0, 0],
+      "label": "Scratch Female",
+      "clubs": {
+        "driver": {
+          "club_speed_mph": {"mean": 90.0, "std": 4.0},
+          "ball_speed_mph": {"mean": 131.0, "std": 5.0},
+          "launch_angle_deg": {"mean": 13.5, "std": 2.0},
+          "spin_rpm": {"mean": 2700, "std": 350},
+          "carry_yds": {"mean": 210.0, "std": 10.0},
+          "smash_factor": {"mean": 1.46, "std": 0.03}
+        }
+      }
+    },
+    "5_hcp": {
+      "handicap_range": [1, 7],
+      "label": "5 HCP Female",
+      "clubs": {
+        "driver": {
+          "club_speed_mph": {"mean": 87.0, "std": 4.0},
+          "ball_speed_mph": {"mean": 125.0, "std": 6.0},
+          "launch_angle_deg": {"mean": 14.0, "std": 2.5},
+          "spin_rpm": {"mean": 2900, "std": 400},
+          "carry_yds": {"mean": 195.0, "std": 10.0},
+          "smash_factor": {"mean": 1.44, "std": 0.03}
+        }
+      }
+    },
+    "10_hcp": {
+      "handicap_range": [8, 12],
+      "label": "10 HCP Female",
+      "clubs": {
+        "driver": {
+          "club_speed_mph": {"mean": 83.0, "std": 5.0},
+          "ball_speed_mph": {"mean": 119.0, "std": 6.0},
+          "launch_angle_deg": {"mean": 14.5, "std": 2.5},
+          "spin_rpm": {"mean": 3100, "std": 450},
+          "carry_yds": {"mean": 175.0, "std": 12.0},
+          "smash_factor": {"mean": 1.43, "std": 0.03}
+        }
+      }
+    },
+    "15_hcp": {
+      "handicap_range": [13, 17],
+      "label": "15 HCP Female",
+      "clubs": {
+        "driver": {
+          "club_speed_mph": {"mean": 79.0, "std": 5.0},
+          "ball_speed_mph": {"mean": 111.0, "std": 7.0},
+          "launch_angle_deg": {"mean": 15.0, "std": 3.0},
+          "spin_rpm": {"mean": 3300, "std": 500},
+          "carry_yds": {"mean": 155.0, "std": 14.0},
+          "smash_factor": {"mean": 1.41, "std": 0.04}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "source": "TrackMan PGA Tour Averages 2024",
+  "gender": "male",
+  "level": "professional",
+  "label": "PGA Tour",
+  "clubs": {
+    "driver": {
+      "club_speed_mph": {"mean": 114.3, "std": 4.2},
+      "ball_speed_mph": {"mean": 171.0, "std": 6.0},
+      "launch_angle_deg": {"mean": 10.9, "std": 1.5},
+      "spin_rpm": {"mean": 2686, "std": 300},
+      "carry_yds": {"mean": 282.5, "std": 12.0},
+      "aoa_deg": {"mean": -1.3, "std": 2.0},
+      "smash_factor": {"mean": 1.49, "std": 0.02}
+    },
+    "3_wood": {
+      "club_speed_mph": {"mean": 107.0, "std": 3.5},
+      "ball_speed_mph": {"mean": 158.0, "std": 5.0},
+      "launch_angle_deg": {"mean": 8.9, "std": 1.2},
+      "spin_rpm": {"mean": 3655, "std": 400},
+      "carry_yds": {"mean": 243.0, "std": 10.0},
+      "aoa_deg": {"mean": -2.9, "std": 1.5},
+      "smash_factor": {"mean": 1.48, "std": 0.02}
+    },
+    "5_iron": {
+      "club_speed_mph": {"mean": 94.0, "std": 3.0},
+      "ball_speed_mph": {"mean": 135.0, "std": 4.5},
+      "launch_angle_deg": {"mean": 12.1, "std": 1.3},
+      "spin_rpm": {"mean": 5361, "std": 500},
+      "carry_yds": {"mean": 205.0, "std": 8.0},
+      "aoa_deg": {"mean": -3.7, "std": 1.2},
+      "smash_factor": {"mean": 1.44, "std": 0.02}
+    },
+    "6_iron": {
+      "club_speed_mph": {"mean": 92.0, "std": 3.0},
+      "ball_speed_mph": {"mean": 131.0, "std": 4.5},
+      "launch_angle_deg": {"mean": 14.1, "std": 1.3},
+      "spin_rpm": {"mean": 6231, "std": 500},
+      "carry_yds": {"mean": 195.0, "std": 8.0},
+      "aoa_deg": {"mean": -4.1, "std": 1.2},
+      "smash_factor": {"mean": 1.42, "std": 0.02}
+    },
+    "7_iron": {
+      "club_speed_mph": {"mean": 90.0, "std": 3.0},
+      "ball_speed_mph": {"mean": 127.0, "std": 4.5},
+      "launch_angle_deg": {"mean": 16.3, "std": 1.3},
+      "spin_rpm": {"mean": 7097, "std": 500},
+      "carry_yds": {"mean": 185.0, "std": 8.0},
+      "aoa_deg": {"mean": -4.3, "std": 1.2},
+      "smash_factor": {"mean": 1.41, "std": 0.02}
+    },
+    "8_iron": {
+      "club_speed_mph": {"mean": 87.0, "std": 3.0},
+      "ball_speed_mph": {"mean": 120.0, "std": 4.0},
+      "launch_angle_deg": {"mean": 18.1, "std": 1.5},
+      "spin_rpm": {"mean": 8001, "std": 600},
+      "carry_yds": {"mean": 172.0, "std": 7.0},
+      "aoa_deg": {"mean": -4.7, "std": 1.2},
+      "smash_factor": {"mean": 1.38, "std": 0.02}
+    },
+    "9_iron": {
+      "club_speed_mph": {"mean": 85.0, "std": 3.0},
+      "ball_speed_mph": {"mean": 115.0, "std": 4.0},
+      "launch_angle_deg": {"mean": 20.4, "std": 1.5},
+      "spin_rpm": {"mean": 8647, "std": 600},
+      "carry_yds": {"mean": 163.0, "std": 7.0},
+      "aoa_deg": {"mean": -4.7, "std": 1.2},
+      "smash_factor": {"mean": 1.35, "std": 0.02}
+    },
+    "pw": {
+      "club_speed_mph": {"mean": 83.0, "std": 3.0},
+      "ball_speed_mph": {"mean": 112.0, "std": 4.0},
+      "launch_angle_deg": {"mean": 24.2, "std": 1.5},
+      "spin_rpm": {"mean": 9304, "std": 700},
+      "carry_yds": {"mean": 153.0, "std": 7.0},
+      "aoa_deg": {"mean": -5.0, "std": 1.2},
+      "smash_factor": {"mean": 1.35, "std": 0.02}
+    }
+  }
+}

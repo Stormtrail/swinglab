@@ -25,6 +25,7 @@ from .camera_panel import CameraPanel
 from .recording_mode_view import RecordingModeView
 from .skeleton_view import SkeletonView
 from .panel_config import save_dashboard_layout, load_dashboard_layout, delete_dashboard_layout
+from .coach_panel import CoachPanel
 from . import theme
 
 _DOCK_FEATURES = (
@@ -115,6 +116,9 @@ class DashboardContainer(QMainWindow):
         # Skeleton-only view (stick figure on dark background)
         self._skeleton_view = SkeletonView()
 
+        # Swing Coach panel
+        self._coach_panel = CoachPanel()
+
         # Multi-camera tab tracking
         self._camera_tabs: dict[str, CameraTabWidget] = {}
 
@@ -136,12 +140,13 @@ class DashboardContainer(QMainWindow):
         self._dock_pressure = _make_dock("Pressure", "dock_pressure", self._pressure_dist)
         self._dock_launch = _make_dock("Launch Monitor", "dock_launch", self._launch_monitor)
         self._dock_skeleton = _make_dock("Skeleton", "dock_skeleton", self._skeleton_view)
+        self._dock_coach = _make_dock("Swing Coach", "dock_coach", self._coach_panel)
 
         self._all_docks = [
             self._dock_lop, self._dock_camera, self._dock_skeleton,
             self._dock_trace,
             self._dock_heatmap, self._dock_balance, self._dock_pressure,
-            self._dock_launch,
+            self._dock_launch, self._dock_coach,
         ]
 
         # Data-only docks (everything except camera) — used for recording mode reparenting
@@ -189,9 +194,11 @@ class DashboardContainer(QMainWindow):
         self.addDockWidget(Qt.BottomDockWidgetArea, self._dock_balance)
         self.addDockWidget(Qt.BottomDockWidgetArea, self._dock_pressure)
         self.addDockWidget(Qt.BottomDockWidgetArea, self._dock_launch)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self._dock_coach)
         self.tabifyDockWidget(self._dock_heatmap, self._dock_balance)
         self.tabifyDockWidget(self._dock_balance, self._dock_pressure)
         self.tabifyDockWidget(self._dock_pressure, self._dock_launch)
+        self.tabifyDockWidget(self._dock_launch, self._dock_coach)
         # Raise Heat Map as the default visible tab
         self._dock_heatmap.raise_()
 
@@ -493,6 +500,10 @@ class DashboardContainer(QMainWindow):
 
     def set_nova_connection(self, connected: bool, text: str) -> None:
         self._launch_monitor.set_connection_status(connected, text)
+
+    @property
+    def coach_panel(self) -> CoachPanel:
+        return self._coach_panel
 
     def clear_all(self) -> None:
         self._pressure_trace.clear_trail()
