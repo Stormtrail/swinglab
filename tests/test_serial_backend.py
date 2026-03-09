@@ -5,6 +5,8 @@ import time
 
 import pytest
 
+pytest.importorskip("serial", reason="pyserial not installed")
+
 from wbb_golf.board.serial_backend import (
     SerialBackend,
     CalibrationData,
