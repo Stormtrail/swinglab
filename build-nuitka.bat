@@ -13,9 +13,9 @@ setlocal
 set APP_NAME=ShanktaurySwingLab
 set OUTPUT_DIR=dist
 
-set MODE=--standalone
+set MODE=--mode=standalone
 if "%~1"=="--onefile" (
-    set MODE=--onefile
+    set MODE=--mode=onefile
     echo Building single-file executable...
 ) else (
     echo Building standalone folder...
@@ -27,18 +27,18 @@ echo Version: %VERSION%
 
 python -m nuitka ^
     %MODE% ^
-    --enable-plugin=pyside6 ^
+    --enable-plugins=pyside6 ^
     --include-package=pyqtgraph ^
     --include-package=wbb_golf ^
     --include-package-data=wbb_golf ^
     --include-data-dir=wbb_golf/coach/data=wbb_golf/coach/data ^
     --include-data-files=wbb_golf/obs/overlay.html=wbb_golf/obs/overlay.html ^
-    --noinclude-module=tkinter ^
-    --noinclude-module=unittest ^
-    --noinclude-module=test ^
-    --noinclude-module=evdev ^
+    --noinclude-custom-mode=tkinter:error ^
+    --noinclude-custom-mode=unittest:error ^
+    --noinclude-custom-mode=test:error ^
+    --noinclude-custom-mode=evdev:error ^
     --windows-icon-from-ico=assets/wbb-golf.ico ^
-    --disable-console ^
+    --windows-console-mode=disable ^
     --company-name="Shanktuary" ^
     --product-name="Shanktuary Swing Lab" ^
     --product-version="%VERSION%" ^

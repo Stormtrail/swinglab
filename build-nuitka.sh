@@ -19,19 +19,19 @@ ICON_ARG=""
 
 case "$(uname -s)" in
     Linux*)
-        PLATFORM_ARGS="--noinclude-module=hid"
+        PLATFORM_ARGS="--noinclude-custom-mode=hid:error"
         if [ -f assets/wbb-golf.ico ]; then
             ICON_ARG="--linux-icon=assets/wbb-golf.ico"
         fi
         ;;
     Darwin*)
-        PLATFORM_ARGS="--noinclude-module=hid --noinclude-module=evdev"
+        PLATFORM_ARGS="--noinclude-custom-mode=hid:error --noinclude-custom-mode=evdev:error"
         if [ -f assets/wbb-golf.icns ]; then
             ICON_ARG="--macos-app-icon=assets/wbb-golf.icns"
         fi
         ;;
     MINGW*|MSYS*|CYGWIN*)
-        PLATFORM_ARGS="--noinclude-module=evdev"
+        PLATFORM_ARGS="--noinclude-custom-mode=evdev:error"
         if [ -f assets/wbb-golf.ico ]; then
             ICON_ARG="--windows-icon-from-ico=assets/wbb-golf.ico"
         fi
@@ -39,9 +39,9 @@ case "$(uname -s)" in
 esac
 
 # Check for --onefile flag
-MODE="--standalone"
+MODE="--mode=standalone"
 if [[ "${1:-}" == "--onefile" ]]; then
-    MODE="--onefile"
+    MODE="--mode=onefile"
     echo "Building single-file executable..."
 else
     echo "Building standalone folder..."
@@ -58,18 +58,18 @@ echo "Version: $VERSION"
 
 python3 -m nuitka \
     $MODE \
-    --enable-plugin=pyside6 \
+    --enable-plugins=pyside6 \
     --include-package=pyqtgraph \
     --include-package=wbb_golf \
     --include-package-data=wbb_golf \
     --include-data-dir=wbb_golf/coach/data=wbb_golf/coach/data \
     --include-data-files=wbb_golf/obs/overlay.html=wbb_golf/obs/overlay.html \
-    --noinclude-module=tkinter \
-    --noinclude-module=unittest \
-    --noinclude-module=test \
+    --noinclude-custom-mode=tkinter:error \
+    --noinclude-custom-mode=unittest:error \
+    --noinclude-custom-mode=test:error \
     $PLATFORM_ARGS \
     $ICON_ARG \
-    --disable-console \
+    --windows-console-mode=disable \
     --company-name="Shanktuary" \
     --product-name="Shanktuary Swing Lab" \
     --product-version="$VERSION" \
