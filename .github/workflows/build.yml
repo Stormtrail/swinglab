@@ -55,6 +55,14 @@ jobs:
           ./build-nuitka.sh
 
       # ── Windows: Inno Setup installer ──
+      - name: Rename Nuitka output (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          if [ -d dist/run.dist ]; then
+            mv dist/run.dist dist/ShanktaurySwingLab
+          fi
+
       - name: Determine version
         if: runner.os == 'Windows'
         id: version
