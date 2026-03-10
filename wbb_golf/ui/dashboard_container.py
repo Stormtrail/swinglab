@@ -14,7 +14,6 @@ from PySide6.QtCore import Qt, Signal
 from ..processing.cop import CoPSample
 from ..processing.swing import SwingPhase
 from ..camera.frame_buffer import FrameBuffer
-from .cop_plot import CoPPlotWidget
 from .balance_trace import BalanceTraceWidget
 from .pressure_dist import PressureDistWidget
 from .heat_map import HeatMapWidget
@@ -104,7 +103,6 @@ class DashboardContainer(QMainWindow):
         # Create all visualization widgets
         self._pressure_line = PressureLineWidget()
         self._heat_map = HeatMapWidget()
-        self._pressure_trace = CoPPlotWidget()
         self._balance_trace = BalanceTraceWidget()
         self._pressure_dist = PressureDistWidget()
         self._launch_monitor = LaunchMonitorTab()
@@ -132,9 +130,8 @@ class DashboardContainer(QMainWindow):
         self._preroll_buffers: dict[str, FrameBuffer] = {}
 
         # --- Create 7 dock widgets ---
-        self._dock_lop = _make_dock("Line of Pressure", "dock_lop", self._pressure_line)
+        self._dock_lop = _make_dock("Pressure Map", "dock_lop", self._pressure_line)
         self._dock_camera = _make_dock("Camera", "dock_camera", self._camera_panel)
-        self._dock_trace = _make_dock("Pressure Trace", "dock_trace", self._pressure_trace)
         self._dock_heatmap = _make_dock("Heat Map", "dock_heatmap", self._heat_map)
         self._dock_balance = _make_dock("Balance", "dock_balance", self._balance_trace)
         self._dock_pressure = _make_dock("Pressure", "dock_pressure", self._pressure_dist)
@@ -144,15 +141,13 @@ class DashboardContainer(QMainWindow):
 
         self._all_docks = [
             self._dock_lop, self._dock_camera, self._dock_skeleton,
-            self._dock_trace,
             self._dock_heatmap, self._dock_balance, self._dock_pressure,
             self._dock_launch, self._dock_coach,
         ]
 
         # Data-only docks (everything except camera) — used for recording mode reparenting
         self._data_docks: list[tuple[QDockWidget, QWidget, str]] = [
-            (self._dock_lop, self._pressure_line, "LoP"),
-            (self._dock_trace, self._pressure_trace, "Trace"),
+            (self._dock_lop, self._pressure_line, "Pressure Map"),
             (self._dock_heatmap, self._heat_map, "Heat"),
             (self._dock_balance, self._balance_trace, "Balance"),
             (self._dock_pressure, self._pressure_dist, "Pressure"),
@@ -180,14 +175,12 @@ class DashboardContainer(QMainWindow):
 
     def _apply_default_layout(self) -> None:
         """Set the default dock arrangement."""
-        # Top row: LoP | Camera | Skeleton | Trace
+        # Top row: Pressure Map | Camera | Skeleton
         self.addDockWidget(Qt.TopDockWidgetArea, self._dock_lop)
         self.addDockWidget(Qt.TopDockWidgetArea, self._dock_camera)
         self.addDockWidget(Qt.TopDockWidgetArea, self._dock_skeleton)
-        self.addDockWidget(Qt.TopDockWidgetArea, self._dock_trace)
         self.splitDockWidget(self._dock_lop, self._dock_camera, Qt.Horizontal)
         self.splitDockWidget(self._dock_camera, self._dock_skeleton, Qt.Horizontal)
-        self.splitDockWidget(self._dock_skeleton, self._dock_trace, Qt.Horizontal)
 
         # Bottom row: Heat Map (base) + Balance + Pressure + Launch Monitor (tabified)
         self.addDockWidget(Qt.BottomDockWidgetArea, self._dock_heatmap)
@@ -210,8 +203,8 @@ class DashboardContainer(QMainWindow):
         )
         # Equalise top row widths
         self.resizeDocks(
-            [self._dock_lop, self._dock_camera, self._dock_skeleton, self._dock_trace],
-            [250, 300, 250, 200],
+            [self._dock_lop, self._dock_camera, self._dock_skeleton],
+            [300, 400, 300],
             Qt.Horizontal,
         )
 
@@ -474,11 +467,10 @@ class DashboardContainer(QMainWindow):
 
     def update(self, sample: CoPSample, phase: SwingPhase) -> None:
         """Forward data to all visualization widgets."""
-        self._pressure_trace.update(sample, phase)
+        self._pressure_line.update(sample, phase)
         self._balance_trace.update(sample)
         self._pressure_dist.update(sample)
         self._heat_map.update(sample)
-        self._pressure_line.update(sample)
 
     def update_camera(self, camera_id: str, pose_frame, pose_result=None) -> None:
         """Route a frame to the correct camera tab and skeleton view."""
@@ -506,11 +498,10 @@ class DashboardContainer(QMainWindow):
         return self._coach_panel
 
     def clear_all(self) -> None:
-        self._pressure_trace.clear_trail()
+        self._pressure_line.clear_data()
         self._balance_trace.clear_data()
         self._pressure_dist.clear_data()
         self._heat_map.clear_data()
-        self._pressure_line.clear_data()
         for tab in self._camera_tabs.values():
             tab.clear_data()
         self._launch_monitor.clear_data()

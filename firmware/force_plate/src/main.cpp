@@ -184,34 +184,59 @@ void ads_init() {
 
     digitalWrite(ADS_CS, HIGH);
 
-    // No hardware RESET pin on this board — just wait for power-up
-    delay(200);
+    // Wait for ADS1256 power-on reset (min 30ms, be generous)
+    delay(500);
 
     Serial.println("ADS1256: init start");
     Serial.print("ADS1256: DRDY pin = ");
     Serial.println(digitalRead(ADS_DRDY));
 
+    // Wait for DRDY to go low (power-on self-cal complete)
+    if (!ads_wait_drdy(2000)) {
+        Serial.println("ADS1256: initial DRDY timeout");
+    }
+
     // Stop continuous read mode
     ads_send_cmd(CMD_SDATAC);
+    delay(50);
+
+    // Write all config registers in a single multi-register write
+    // This is more reliable than individual writes on some boards.
+    // Write 4 registers starting at STATUS (0x00): STATUS, MUX, ADCON, DRATE
+    digitalWrite(ADS_CS, LOW);
+    SPI.transfer(CMD_WREG | REG_STATUS);  // start at STATUS
+    SPI.transfer(0x03);                    // write 4 registers (n-1 = 3)
+    SPI.transfer(0x06);                    // STATUS: buffer enabled, auto-cal off
+    SPI.transfer(0x08);                    // MUX: AIN0 vs AINCOM (default)
+    SPI.transfer(ACTIVE_PGA);             // ADCON: PGA gain
+    SPI.transfer(DRATE_1000SPS);          // DRATE: 1000 SPS
+    digitalWrite(ADS_CS, HIGH);
     delay(10);
 
-    // STATUS: auto-cal off, buffer enabled
-    ads_write_reg(REG_STATUS, 0x06);
+    // Read back all 4 registers to verify
+    uint8_t regs[4];
+    digitalWrite(ADS_CS, LOW);
+    SPI.transfer(CMD_RREG | REG_STATUS);
+    SPI.transfer(0x03);  // read 4 registers
+    delayMicroseconds(10);
+    for (int i = 0; i < 4; i++) {
+        regs[i] = SPI.transfer(0x00);
+    }
+    digitalWrite(ADS_CS, HIGH);
 
-    // Verify we can read back the register
-    uint8_t status = ads_read_reg(REG_STATUS);
-    Serial.print("ADS1256: STATUS reg = 0x");
-    Serial.println(status, HEX);
+    Serial.print("ADS1256: STATUS=0x"); Serial.print(regs[0], HEX);
+    Serial.print(" MUX=0x"); Serial.print(regs[1], HEX);
+    Serial.print(" ADCON=0x"); Serial.print(regs[2], HEX);
+    Serial.print(" DRATE=0x"); Serial.println(regs[3], HEX);
 
-    // ADCON: clock off, sensor detect off, PGA
-    ads_write_reg(REG_ADCON, ACTIVE_PGA);
-
-    // Data rate
-    ads_write_reg(REG_DRATE, DRATE_1000SPS);
-
-    uint8_t drate = ads_read_reg(REG_DRATE);
-    Serial.print("ADS1256: DRATE reg = 0x");
-    Serial.println(drate, HEX);
+    if (regs[3] != DRATE_1000SPS) {
+        Serial.println("ADS1256: WARNING — DRATE did not stick, retrying...");
+        ads_write_reg(REG_DRATE, DRATE_1000SPS);
+        delay(10);
+        uint8_t drate2 = ads_read_reg(REG_DRATE);
+        Serial.print("ADS1256: DRATE retry = 0x");
+        Serial.println(drate2, HEX);
+    }
 
     // Self-calibrate
     ads_send_cmd(CMD_SELFCAL);
@@ -220,9 +245,14 @@ void ads_init() {
         Serial.println("ADS1256: init OK");
         ads_ok = true;
     } else {
-        Serial.println("ADS1256: DRDY timeout — check wiring!");
+        Serial.println("ADS1256: DRDY timeout after selfcal — check wiring!");
         ads_ok = false;
     }
+
+    // Read one channel as a sanity check
+    int32_t test_val = ads_read_channel(0);
+    Serial.print("ADS1256: CH0 test read = ");
+    Serial.println(test_val);
 }
 
 void ads_read_all_channels() {
@@ -329,7 +359,9 @@ void setup() {
     Serial.begin(921600);  // fast baud for 80 Hz binary frames
 
     SPI.begin();
-    SPI.beginTransaction(SPISettings(1920000, SPI_MSBFIRST, SPI_MODE1));
+    // ADS1256 max SCLK = f_CLKIN/4 = 7.68MHz/4 = 1.92MHz
+    // Start conservative at 1MHz for reliability with breadboard wiring
+    SPI.beginTransaction(SPISettings(1000000, SPI_MSBFIRST, SPI_MODE1));
 
     ads_init();
 

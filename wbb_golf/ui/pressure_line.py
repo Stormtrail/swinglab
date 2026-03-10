@@ -1,4 +1,8 @@
-"""Line of Pressure visualization — connects per-foot CoP with an angled line."""
+"""Combined Line of Pressure + Pressure Trace visualization.
+
+Shows foot outlines with per-foot CoP dots, the line of pressure between them,
+L/R weight percentages, and a phase-colored CoP trail overlaid on the board.
+"""
 
 import math
 
@@ -8,6 +12,7 @@ from PySide6.QtCore import Qt
 
 from ..board.base import BOARD_WIDTH, BOARD_LENGTH
 from ..processing.cop import CoPSample
+from ..processing.swing import SwingPhase
 from . import theme
 
 
@@ -33,6 +38,17 @@ _FOOT_OUTLINE = [
     (0.35, 0.0),
 ]
 
+# Phase → RGB color for CoP trail
+_PHASE_COLORS = {
+    SwingPhase.IDLE: (128, 128, 128),
+    SwingPhase.ADDRESS: (0, 220, 220),
+    SwingPhase.BACKSWING: (255, 165, 0),
+    SwingPhase.TRANSITION: (255, 255, 0),
+    SwingPhase.DOWNSWING: (255, 50, 50),
+    SwingPhase.IMPACT: (255, 0, 0),
+    SwingPhase.FOLLOW_THROUGH: (0, 220, 80),
+}
+
 
 def _make_foot_coords(center_x: float, foot_width: float, foot_height: float,
                        mirror: bool = False):
@@ -48,12 +64,19 @@ def _make_foot_coords(center_x: float, foot_width: float, foot_height: float,
 
 
 class PressureLineWidget(pg.PlotWidget):
-    """Displays per-foot CoP with a 'line of pressure' connecting them.
+    """Combined Line of Pressure + phase-colored CoP trace.
 
-    Mimics professional pressure plates: two foot outlines with CoP dots
-    and a dashed line between them. The angle of the line from horizontal
-    indicates front/back pressure asymmetry between feet.
+    Shows:
+    - Two foot outlines with per-foot CoP dots
+    - Dashed line of pressure connecting per-foot CoP points
+    - LoP angle readout
+    - L/R weight percentages
+    - Phase-colored CoP trail (last 2 seconds) overlaid on the board
+    - Current CoP position dot
     """
+
+    TRAIL_SECONDS = 2.0
+    TRAIL_MAX_POINTS = 200
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -83,6 +106,16 @@ class PressureLineWidget(pg.PlotWidget):
         self._right_foot = pg.PlotDataItem(rx, ry,
             pen=pg.mkPen(color=(180, 180, 200, 100), width=2))
         self.addItem(self._right_foot)
+
+        # Phase-colored CoP trail (drawn behind the LoP elements)
+        self._trail = pg.ScatterPlotItem(size=4, pen=None)
+        self.addItem(self._trail)
+
+        # Current CoP dot
+        self._cop_dot = pg.ScatterPlotItem(
+            size=12, pen=pg.mkPen("w", width=2),
+            brush=pg.mkBrush(0, 255, 100, 200))
+        self.addItem(self._cop_dot)
 
         # Per-foot CoP dots
         self._left_dot = pg.ScatterPlotItem(
@@ -127,13 +160,39 @@ class PressureLineWidget(pg.PlotWidget):
         self._left_cx = left_cx
         self._right_cx = right_cx
 
+        # Trail buffers
+        self._trail_xs: list[float] = []
+        self._trail_ys: list[float] = []
+        self._trail_ts: list[float] = []
+        self._trail_phases: list[SwingPhase] = []
+
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
 
-    def update(self, sample: CoPSample) -> None:
+    def update(self, sample: CoPSample, phase: SwingPhase = SwingPhase.IDLE) -> None:
+        # --- Buffer CoP trail data (always, even if not visible) ---
+        self._trail_xs.append(sample.cop_x)
+        self._trail_ys.append(sample.cop_y)
+        self._trail_ts.append(sample.timestamp)
+        self._trail_phases.append(phase)
+
+        cutoff = sample.timestamp - self.TRAIL_SECONDS
+        while self._trail_ts and self._trail_ts[0] < cutoff:
+            self._trail_xs.pop(0)
+            self._trail_ys.pop(0)
+            self._trail_ts.pop(0)
+            self._trail_phases.pop(0)
+
+        while len(self._trail_ts) > self.TRAIL_MAX_POINTS:
+            self._trail_xs.pop(0)
+            self._trail_ys.pop(0)
+            self._trail_ts.pop(0)
+            self._trail_phases.pop(0)
+
         if not self.isVisible():
             return
 
+        # --- Line of Pressure ---
         tl = sample.raw.top_left
         bl = sample.raw.bottom_left
         tr = sample.raw.top_right
@@ -143,28 +202,36 @@ class PressureLineWidget(pg.PlotWidget):
         left_total = tl + bl
         right_total = tr + br
 
-        # Per-foot CoP_y (front-back position within each foot)
         left_cop_y = hl * (tl - bl) / left_total if left_total > 1 else 0.0
         right_cop_y = hl * (tr - br) / right_total if right_total > 1 else 0.0
 
-        # Place dots at the foot center x, per-foot CoP y
         self._left_dot.setData([self._left_cx], [left_cop_y])
         self._right_dot.setData([self._right_cx], [right_cop_y])
 
-        # Draw the line of pressure between the two CoP points
         self._pressure_line.setData(
             [self._left_cx, self._right_cx],
             [left_cop_y, right_cop_y])
 
-        # Compute angle from horizontal
         dx = self._right_cx - self._left_cx
         dy = right_cop_y - left_cop_y
         angle_deg = math.degrees(math.atan2(dy, dx))
-        self._angle_text.setText(f"Line of Pressure: {angle_deg:.1f}\u00b0")
+        self._angle_text.setText(f"LoP: {angle_deg:.1f}\u00b0")
 
-        # L/R weight percentages
         self._left_pct_text.setText(f"{sample.pct_left:.0f}%")
         self._right_pct_text.setText(f"{sample.pct_right:.0f}%")
+
+        # --- Phase-colored CoP trail ---
+        n = len(self._trail_xs)
+        if n > 0:
+            alphas = np.linspace(30, 180, n, dtype=int)
+            brushes = []
+            for i, p in enumerate(self._trail_phases):
+                r, g, b = _PHASE_COLORS.get(p, (128, 128, 128))
+                brushes.append(pg.mkBrush(r, g, b, int(alphas[i])))
+            self._trail.setData(self._trail_xs, self._trail_ys, brush=brushes)
+
+            # Current CoP dot
+            self._cop_dot.setData([self._trail_xs[-1]], [self._trail_ys[-1]])
 
     def clear_data(self) -> None:
         self._left_dot.clear()
@@ -173,8 +240,14 @@ class PressureLineWidget(pg.PlotWidget):
         self._angle_text.setText("")
         self._left_pct_text.setText("")
         self._right_pct_text.setText("")
+        self._trail_xs.clear()
+        self._trail_ys.clear()
+        self._trail_ts.clear()
+        self._trail_phases.clear()
+        self._trail.clear()
+        self._cop_dot.clear()
 
     def apply_theme(self) -> None:
         t = theme.current_theme()
         self.setBackground(t["surface"])
-        self.setTitle("Line of Pressure", color=t["plot_fg"])
+        self.setTitle("Pressure Map", color=t["plot_fg"])

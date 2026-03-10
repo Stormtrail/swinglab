@@ -33,7 +33,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libxkbcommon0 libxcb-cursor0 libxcb-icccm4 \
-            libxcb-keysyms1 libxcb-shape0 libdbus-1-3
+            libxcb-keysyms1 libxcb-shape0 libdbus-1-3 patchelf ccache
+
+      - name: Install C compiler (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
 
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
@@ -43,8 +47,12 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest tests/ -v --tb=short
 
-      - name: Build with PyInstaller
-        run: pyinstaller wbb_golf.spec
+      # ── Nuitka build (all platforms) ──
+      - name: Build with Nuitka
+        shell: bash
+        run: |
+          chmod +x build-nuitka.sh
+          ./build-nuitka.sh
 
       # ── Windows: Inno Setup installer ──
       - name: Determine version
@@ -88,24 +96,22 @@ jobs:
           done
           iconutil -c icns wbb-golf.iconset -o assets/wbb-golf.icns 2>/dev/null || echo "icns generation skipped"
 
-      - name: Re-run PyInstaller with .icns
-        if: runner.os == 'macOS' && hashFiles('assets/wbb-golf.icns') != ''
-        run: pyinstaller wbb_golf.spec
-
       - name: Create DMG
         if: runner.os == 'macOS'
         run: |
           brew install create-dmg
+          # Package the Nuitka standalone folder into a DMG
+          if [ -d dist/run.dist ]; then
+            mv dist/run.dist dist/ShanktaurySwingLab
+          fi
           create-dmg \
             --volname "Shanktuary Swing Lab" \
             --window-size 600 400 \
             --icon-size 128 \
-            --app-drop-link 425 200 \
-            --icon "ShanktaurySwingLab.app" 175 200 \
             "dist/ShanktaurySwingLab.dmg" \
-            "dist/ShanktaurySwingLab.app" \
+            "dist/ShanktaurySwingLab" \
           || true
-          # Fallback: if .app wasn't produced, package the folder
+          # Fallback: hdiutil
           if [ ! -f dist/ShanktaurySwingLab.dmg ]; then
             hdiutil create -volname "ShanktaurySwingLab" \
               -srcfolder dist/ShanktaurySwingLab \
@@ -120,10 +126,14 @@ jobs:
           name: ${{ matrix.artifact }}
           path: dist/ShanktaurySwingLab.dmg
 
-      # ── Linux: AppImage ──
+      # ── Linux: AppImage from Nuitka output ──
       - name: Build AppImage
         if: runner.os == 'Linux'
         run: |
+          # Rename Nuitka output to match AppImage script expectations
+          if [ -d dist/run.dist ]; then
+            mv dist/run.dist dist/ShanktaurySwingLab
+          fi
           chmod +x installer/build-appimage.sh
           installer/build-appimage.sh
 
