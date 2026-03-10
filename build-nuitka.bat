@@ -34,8 +34,6 @@ python -m nuitka ^
     --include-data-dir=wbb_golf/coach/data=wbb_golf/coach/data ^
     --include-data-files=wbb_golf/obs/overlay.html=wbb_golf/obs/overlay.html ^
     --noinclude-custom-mode=tkinter:error ^
-    --noinclude-custom-mode=unittest:error ^
-    --noinclude-custom-mode=test:error ^
     --noinclude-custom-mode=evdev:error ^
     --windows-icon-from-ico=assets/wbb-golf.ico ^
     --windows-console-mode=disable ^
