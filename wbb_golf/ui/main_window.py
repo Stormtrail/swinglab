@@ -232,6 +232,31 @@ class MainWindow(QMainWindow):
                 "Use your OS Bluetooth settings to pair", "orange"
             )
 
+    def _connect_dual_wbb(self, board_a: "BoardBackend",
+                           board_b: "BoardBackend") -> None:
+        """Run the board assignment dialog and start a DualWbbBackend."""
+        from .board_assign_dialog import BoardAssignDialog
+        from ..board.dual_wbb_backend import DualWbbBackend
+
+        dlg = BoardAssignDialog(board_a, board_b, parent=self)
+        if dlg.exec() == BoardAssignDialog.Accepted:
+            backend = DualWbbBackend(dlg.left_backend, dlg.right_backend)
+            if self._backend and self._backend.is_open:
+                self._backend.close()
+            self._backend = backend
+            self._viz_tabs.clear_all()
+            self._swing_detector.reset()
+            self._velocity_calc.reset()
+            self._compression_calc.reset()
+            self._torque_calc.reset()
+            self._controls.set_status("Dual WBB active", "#00cc66")
+            if not self._timer.isActive():
+                self._timer.start(self.UPDATE_INTERVAL_MS)
+        else:
+            board_a.close()
+            board_b.close()
+            self._controls.set_status("Board assignment cancelled", "orange")
+
     def _on_connect(self) -> None:
         try:
             # Try DIY force plate first (ESP32 serial)
@@ -248,10 +273,26 @@ class MainWindow(QMainWindow):
 
         try:
             if sys.platform == "linux":
-                from ..board.evdev_backend import EvdevBackend
+                from ..board.evdev_backend import EvdevBackend, enumerate_board_devices
+                paths = enumerate_board_devices()
+                if len(paths) >= 2:
+                    board_a = EvdevBackend(device_path=paths[0])
+                    board_b = EvdevBackend(device_path=paths[1])
+                    board_a.open()
+                    board_b.open()
+                    self._connect_dual_wbb(board_a, board_b)
+                    return
                 backend = EvdevBackend()
             else:
-                from ..board.hid_backend import HidBackend
+                from ..board.hid_backend import HidBackend, enumerate_boards
+                devices = enumerate_boards()
+                if len(devices) >= 2:
+                    board_a = HidBackend(device_path=devices[0]["path"])
+                    board_b = HidBackend(device_path=devices[1]["path"])
+                    board_a.open()
+                    board_b.open()
+                    self._connect_dual_wbb(board_a, board_b)
+                    return
                 backend = HidBackend()
             self._start_backend(backend)
         except Exception as e:

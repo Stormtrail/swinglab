@@ -32,6 +32,20 @@ def find_board_device() -> str | None:
     return None
 
 
+def enumerate_board_devices() -> list[str]:
+    """Return device paths for ALL connected Wii Balance Boards."""
+    paths = []
+    for path in evdev.list_devices():
+        try:
+            dev = evdev.InputDevice(path)
+            if DEVICE_NAME in dev.name:
+                paths.append(path)
+            dev.close()
+        except (PermissionError, OSError):
+            continue
+    return paths
+
+
 class EvdevBackend(BoardBackend):
     """Reads the Wii Balance Board as a Linux input device via evdev."""
 

@@ -81,6 +81,11 @@ def _interpolate_kg(raw: int, cal: _CalibrationData) -> float:
         return 17.0 + 17.0 * (raw - cal.kg17) / (cal.kg34 - cal.kg17)
 
 
+def enumerate_boards() -> list[dict]:
+    """Return info dicts for all connected Wii Balance Boards via HID."""
+    return hid.enumerate(WBB_VID, WBB_PID)
+
+
 class HidBackend(BoardBackend):
     """Reads the Wii Balance Board as an HID device via hidapi.
 
@@ -88,14 +93,18 @@ class HidBackend(BoardBackend):
     calibration data, and returns sensor values in kilograms.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, device_path: bytes | None = None) -> None:
         self._device: hid.device | None = None
         self._calibration: _BoardCalibration | None = None
+        self._device_path = device_path
 
     def open(self) -> None:
         self._device = hid.device()
         try:
-            self._device.open(WBB_VID, WBB_PID)
+            if self._device_path:
+                self._device.open_path(self._device_path)
+            else:
+                self._device.open(WBB_VID, WBB_PID)
         except IOError as e:
             self._device = None
             raise RuntimeError(
