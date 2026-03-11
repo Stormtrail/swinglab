@@ -11,6 +11,7 @@ class ControlsWidget(QWidget):
 
     pair_clicked = Signal()
     connect_clicked = Signal()
+    tare_clicked = Signal()
     record_clicked = Signal()
     playback_clicked = Signal()
     calibrate_clicked = Signal()
@@ -35,6 +36,11 @@ class ControlsWidget(QWidget):
         self._connect_btn = QPushButton("Connect Board")
         self._connect_btn.clicked.connect(self.connect_clicked.emit)
         layout.addWidget(self._connect_btn)
+
+        self._tare_btn = QPushButton("Tare")
+        self._tare_btn.setToolTip("Zero the sensors (step off boards first)")
+        self._tare_btn.clicked.connect(self.tare_clicked.emit)
+        layout.addWidget(self._tare_btn)
 
         self._record_btn = QPushButton("Recording Studio")
         self._record_btn.clicked.connect(self.record_clicked.emit)

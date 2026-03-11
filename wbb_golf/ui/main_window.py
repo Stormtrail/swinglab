@@ -7,7 +7,7 @@ import sys
 from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog
 from PySide6.QtCore import Qt, QTimer
 
-from ..board.base import BoardBackend
+from ..board.base import BoardBackend, SensorReading, TareOffsets
 from ..board.simulator import SimulatorBackend
 from ..processing.cop import CoPCalculator, BodyWeightNormalizer, CoPStabilityMetric
 from ..processing.swing import SwingDetector
@@ -102,6 +102,11 @@ class MainWindow(QMainWindow):
         self._auto_capture_active: bool = False
         self._nova_connected: bool = False
 
+        # Tare state
+        self._tare_offsets: "TareOffsets | None" = None
+        self._tare_collecting: bool = False
+        self._tare_samples: list = []
+
         # OBS overlay server
         self._obs: OBSOverlayServer | None = None
         if _OBS_AVAILABLE:
@@ -151,6 +156,7 @@ class MainWindow(QMainWindow):
         # --- Signals ---
         self._controls.pair_clicked.connect(self._on_pair)
         self._controls.connect_clicked.connect(self._on_connect)
+        self._controls.tare_clicked.connect(self._on_tare)
         self._controls.record_clicked.connect(self._on_record)
         self._controls.playback_clicked.connect(self._on_playback)
         self._controls.calibrate_clicked.connect(self._on_calibrate)
@@ -389,6 +395,15 @@ class MainWindow(QMainWindow):
         if path:
             self._start_playback(path)
 
+    def _on_tare(self) -> None:
+        """Start collecting tare samples (step off boards first)."""
+        if not self._backend or not self._backend.is_open:
+            self._controls.set_status("Connect a board first", "orange")
+            return
+        self._tare_collecting = True
+        self._tare_samples = []
+        self._controls.set_status("Taring... step off the boards", "#cccc00")
+
     def _on_calibrate(self) -> None:
         self._stance_calib.start()
         self._weight_bars.set_calibration_instruction(self._stance_calib.instruction)
@@ -479,6 +494,23 @@ class MainWindow(QMainWindow):
                 reading = self._backend.read()
                 if reading is None:
                     break
+
+                # Tare collection: gather 50 samples then compute offsets
+                if self._tare_collecting:
+                    self._tare_samples.append(reading)
+                    if len(self._tare_samples) >= 50:
+                        self._tare_offsets = TareOffsets.from_readings(
+                            self._tare_samples)
+                        self._tare_collecting = False
+                        self._tare_samples = []
+                        self._controls.set_status(
+                            "Tare complete", "#00cc66")
+                    continue
+
+                # Apply tare offsets if set
+                if self._tare_offsets is not None:
+                    reading = self._tare_offsets.apply(reading)
+
                 s = self._cop_calc.compute(reading)
                 if s is not None:
                     sample = s
