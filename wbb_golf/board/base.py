@@ -2,12 +2,46 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from enum import Enum
 import time
 
 
-# Board physical dimensions in mm
+# Board physical dimensions in mm (landscape orientation)
 BOARD_WIDTH = 433.0   # left-right
 BOARD_LENGTH = 238.0  # front-back
+
+
+class BoardOrientation(Enum):
+    LANDSCAPE = "landscape"
+    PORTRAIT = "portrait"
+
+
+def get_board_dimensions(
+    orientation: BoardOrientation = BoardOrientation.LANDSCAPE,
+) -> tuple[float, float]:
+    """Return (width_lr, length_fb) in mm for the given orientation."""
+    if orientation == BoardOrientation.PORTRAIT:
+        return BOARD_LENGTH, BOARD_WIDTH
+    return BOARD_WIDTH, BOARD_LENGTH
+
+
+def remap_for_orientation(
+    reading: "SensorReading", orientation: BoardOrientation,
+) -> "SensorReading":
+    """Remap sensor values for a rotated board. Landscape is identity.
+
+    For 90-degree clockwise rotation (portrait):
+      Physical left edge becomes front, right edge becomes back.
+    """
+    if orientation == BoardOrientation.LANDSCAPE:
+        return reading
+    return SensorReading(
+        top_left=reading.bottom_left,
+        top_right=reading.top_left,
+        bottom_left=reading.bottom_right,
+        bottom_right=reading.top_right,
+        timestamp=reading.timestamp,
+    )
 
 
 @dataclass

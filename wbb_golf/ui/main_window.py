@@ -7,7 +7,10 @@ import sys
 from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog
 from PySide6.QtCore import Qt, QTimer
 
-from ..board.base import BoardBackend, SensorReading, TareOffsets
+from ..board.base import (
+    BoardBackend, SensorReading, TareOffsets,
+    BoardOrientation, get_board_dimensions, remap_for_orientation,
+)
 from ..board.simulator import SimulatorBackend
 from ..processing.cop import CoPCalculator, BodyWeightNormalizer, CoPStabilityMetric
 from ..processing.swing import SwingDetector
@@ -107,6 +110,19 @@ class MainWindow(QMainWindow):
         self._tare_collecting: bool = False
         self._tare_samples: list = []
 
+        # Board orientation
+        from .settings_config import load_settings
+        self._settings = load_settings()
+        self._orientation = BoardOrientation(
+            self._settings.get("board_orientation", "landscape"))
+        w, l = get_board_dimensions(self._orientation)
+        self._cop_calc = CoPCalculator(board_width=w, board_length=l)
+        self._torque_calc = TorqueCalculator(board_width=w, board_length=l)
+
+        # Camera/Nova active tracking (for settings dialog)
+        self._camera_active: bool = False
+        self._nova_active: bool = False
+
         # OBS overlay server
         self._obs: OBSOverlayServer | None = None
         if _OBS_AVAILABLE:
@@ -154,16 +170,11 @@ class MainWindow(QMainWindow):
         self._viz_tabs.camera_add_requested.connect(self._on_add_camera)
 
         # --- Signals ---
-        self._controls.pair_clicked.connect(self._on_pair)
-        self._controls.connect_clicked.connect(self._on_connect)
-        self._controls.tare_clicked.connect(self._on_tare)
         self._controls.record_clicked.connect(self._on_record)
         self._controls.playback_clicked.connect(self._on_playback)
         self._controls.calibrate_clicked.connect(self._on_calibrate)
-        self._controls.camera_clicked.connect(self._on_camera_toggle)
-        self._controls.nova_clicked.connect(self._on_nova_toggle)
         self._controls.details_clicked.connect(self._on_details_toggle)
-        self._controls.obs_clicked.connect(self._on_obs_settings)
+        self._controls.settings_clicked.connect(self._on_settings)
 
         # Coach panel settings
         self._viz_tabs.coach_panel.settings_requested.connect(self._on_coach_settings)
@@ -180,6 +191,15 @@ class MainWindow(QMainWindow):
         # --- Theme ---
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
+
+        # First-launch wizard
+        if not self._settings.get("first_launch_done", False):
+            from .first_launch_dialog import FirstLaunchDialog
+            from .settings_config import save_settings
+            dlg = FirstLaunchDialog(self)
+            dlg.exec()
+            self._settings["first_launch_done"] = True
+            save_settings(self._settings)
 
         # Auto-start if backend provided
         if self._backend:
@@ -495,6 +515,9 @@ class MainWindow(QMainWindow):
                 if reading is None:
                     break
 
+                # Remap sensors for board orientation (portrait mode)
+                reading = remap_for_orientation(reading, self._orientation)
+
                 # Tare collection: gather 50 samples then compute offsets
                 if self._tare_collecting:
                     self._tare_samples.append(reading)
@@ -633,7 +656,7 @@ class MainWindow(QMainWindow):
                 self._controls.set_status(
                     "Camera needs: pip install opencv-python mediapipe", "#cc3333"
                 )
-                self._controls.set_camera_active(False)
+                self._camera_active = False
                 return
             self._start_camera()
         else:
@@ -643,7 +666,7 @@ class MainWindow(QMainWindow):
         """Show camera picker, then create CameraManager and add the chosen camera."""
         result = self._pick_camera()
         if result is None:
-            self._controls.set_camera_active(False)
+            self._camera_active = False
             return
 
         device, label = result
@@ -658,6 +681,7 @@ class MainWindow(QMainWindow):
         tab.remove_requested.connect(self._on_camera_remove)
         tab.pose_toggle_requested.connect(self._on_camera_pose_toggle)
         tab.settings_requested.connect(self._on_camera_settings)
+        self._camera_active = True
         self._controls.set_status("Camera active", "#00cc66")
 
     def _on_add_camera(self) -> None:
@@ -695,6 +719,7 @@ class MainWindow(QMainWindow):
 
     def _stop_all_cameras(self) -> None:
         """Stop all cameras and remove all camera tabs."""
+        self._camera_active = False
         if self._camera_mgr is not None:
             for cam_id in list(self._camera_mgr.slots):
                 self._viz_tabs.remove_camera_tab(cam_id)
@@ -716,7 +741,7 @@ class MainWindow(QMainWindow):
         # If no cameras left, reset state
         if self._camera_mgr and not self._camera_mgr.slots:
             self._camera_mgr = None
-            self._controls.set_camera_active(False)
+            self._camera_active = False
             self._next_device_index = 0
 
     def _on_camera_pose_toggle(self, camera_id: str) -> None:
@@ -781,7 +806,7 @@ class MainWindow(QMainWindow):
         self._viz_tabs.remove_camera_tab(camera_id)
         if self._camera_mgr and not self._camera_mgr.slots:
             self._camera_mgr = None
-            self._controls.set_camera_active(False)
+            self._camera_active = False
             self._next_device_index = 0
 
     # ---- Review mode ----
@@ -918,13 +943,14 @@ class MainWindow(QMainWindow):
                 self._controls.set_status(
                     "Nova needs: pip install zeroconf", "#cc3333"
                 )
-                self._controls.set_nova_active(False)
+                self._nova_active = False
                 return
             self._start_nova()
         else:
             self._stop_nova()
 
     def _start_nova(self) -> None:
+        self._nova_active = True
         self._nova_thread = NovaConnectionThread()
         self._nova_thread.shot_received.connect(self._on_nova_shot)
         self._nova_thread.connection_changed.connect(self._on_nova_connection)
@@ -939,6 +965,7 @@ class MainWindow(QMainWindow):
         self._controls.set_status("Nova starting...", "#cccc00")
 
     def _stop_nova(self) -> None:
+        self._nova_active = False
         if self._udp_trigger is not None:
             self._udp_trigger.stop()
             self._udp_trigger = None
@@ -965,6 +992,36 @@ class MainWindow(QMainWindow):
         from .coach_settings_dialog import CoachSettingsDialog
         dlg = CoachSettingsDialog(self._coach_analyzer, parent=self)
         dlg.exec()
+
+    def _on_settings(self) -> None:
+        """Open the settings dialog."""
+        from .settings_dialog import SettingsDialog
+        dlg = SettingsDialog(
+            camera_active=self._camera_active,
+            nova_active=self._nova_active,
+            current_orientation=self._orientation.value,
+            parent=self,
+        )
+        dlg.connect_requested.connect(self._on_connect)
+        dlg.tare_requested.connect(self._on_tare)
+        dlg.pair_requested.connect(self._on_pair)
+        dlg.camera_toggled.connect(self._on_camera_toggle)
+        dlg.nova_toggled.connect(self._on_nova_toggle)
+        dlg.obs_requested.connect(self._on_obs_settings)
+        dlg.orientation_changed.connect(self._on_orientation_changed)
+        dlg.exec()
+
+    def _on_orientation_changed(self, value: str) -> None:
+        """Handle board orientation change from settings dialog."""
+        from .settings_config import save_settings
+        self._orientation = BoardOrientation(value)
+        self._settings["board_orientation"] = value
+        save_settings(self._settings)
+        w, l = get_board_dimensions(self._orientation)
+        self._cop_calc = CoPCalculator(board_width=w, board_length=l)
+        self._torque_calc = TorqueCalculator(board_width=w, board_length=l)
+        self._controls.set_status(
+            f"Board orientation: {value}", "#00cc66")
 
     def _on_obs_settings(self) -> None:
         if not _OBS_AVAILABLE:
@@ -1024,7 +1081,7 @@ class MainWindow(QMainWindow):
 
     def _on_nova_error(self, msg: str) -> None:
         self._controls.set_status(f"Nova: {msg}", "#cc3333")
-        self._controls.set_nova_active(False)
+        self._nova_active = False
         self._nova_thread = None
 
     def _on_nova_status(self, msg: str) -> None:

@@ -31,8 +31,13 @@ class TorqueCalculator:
     Applies a low-pass filter to reduce noise.
     """
 
-    def __init__(self, alpha: float = 0.3) -> None:
+    def __init__(self, alpha: float = 0.3,
+                 board_width: float = BOARD_WIDTH,
+                 board_length: float = BOARD_LENGTH) -> None:
         self._filter = LowPassFilter(alpha=alpha)
+        self._eff_arm = sqrt(
+            (board_width / 2) ** 2 + (board_length / 2) ** 2
+        ) / 1000.0
 
     def update(self, sample: CoPSample) -> TorqueSample:
         """Compute torque for this sample.  Always returns a result."""
@@ -43,7 +48,7 @@ class TorqueCalculator:
             for v in (raw.top_left, raw.top_right, raw.bottom_left, raw.bottom_right)
         ]
         diag_diff_n = (f_tr + f_bl) - (f_tl + f_br)
-        raw_torque = diag_diff_n * _EFF_ARM / 2.0
+        raw_torque = diag_diff_n * self._eff_arm / 2.0
         smoothed = self._filter.update(raw_torque)
         return TorqueSample(torque_nm=smoothed, timestamp=sample.timestamp)
 

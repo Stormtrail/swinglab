@@ -1,0 +1,146 @@
+"""Application settings dialog."""
+
+from PySide6.QtWidgets import (
+    QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QLabel,
+    QPushButton, QComboBox,
+)
+from PySide6.QtCore import Signal
+
+from . import theme
+
+
+class SettingsDialog(QDialog):
+    """Settings for board configuration and integrations."""
+
+    connect_requested = Signal()
+    tare_requested = Signal()
+    pair_requested = Signal()
+    camera_toggled = Signal(bool)
+    nova_toggled = Signal(bool)
+    obs_requested = Signal()
+    orientation_changed = Signal(str)  # "landscape" or "portrait"
+
+    def __init__(self, *, camera_active: bool, nova_active: bool,
+                 current_orientation: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Settings")
+        self.setMinimumWidth(380)
+        self.setModal(True)
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(12)
+
+        # ── Board section ──
+        board_group = QGroupBox("Board")
+        board_layout = QVBoxLayout(board_group)
+
+        pair_row = QHBoxLayout()
+        pair_row.addWidget(QLabel("Bluetooth pairing:"))
+        pair_row.addStretch()
+        self._pair_btn = QPushButton("Pair Board")
+        self._pair_btn.clicked.connect(self.pair_requested.emit)
+        pair_row.addWidget(self._pair_btn)
+        board_layout.addLayout(pair_row)
+
+        connect_row = QHBoxLayout()
+        connect_row.addWidget(QLabel("Connection:"))
+        connect_row.addStretch()
+        self._connect_btn = QPushButton("Connect Board")
+        self._connect_btn.clicked.connect(self.connect_requested.emit)
+        connect_row.addWidget(self._connect_btn)
+        board_layout.addLayout(connect_row)
+
+        tare_row = QHBoxLayout()
+        tare_row.addWidget(QLabel("Zero sensors:"))
+        tare_row.addStretch()
+        self._tare_btn = QPushButton("Tare")
+        self._tare_btn.setToolTip("Zero the sensors (step off boards first)")
+        self._tare_btn.clicked.connect(self.tare_requested.emit)
+        tare_row.addWidget(self._tare_btn)
+        board_layout.addLayout(tare_row)
+
+        orient_row = QHBoxLayout()
+        orient_row.addWidget(QLabel("Board orientation:"))
+        orient_row.addStretch()
+        self._orient_combo = QComboBox()
+        self._orient_combo.addItem("Landscape (default)", "landscape")
+        self._orient_combo.addItem("Portrait (rotated 90\u00b0)", "portrait")
+        idx = self._orient_combo.findData(current_orientation)
+        if idx >= 0:
+            self._orient_combo.setCurrentIndex(idx)
+        self._orient_combo.currentIndexChanged.connect(self._on_orient_change)
+        orient_row.addWidget(self._orient_combo)
+        board_layout.addLayout(orient_row)
+
+        layout.addWidget(board_group)
+
+        # ── Integrations section ──
+        integ_group = QGroupBox("Integrations")
+        integ_layout = QVBoxLayout(integ_group)
+
+        cam_row = QHBoxLayout()
+        cam_row.addWidget(QLabel("Camera:"))
+        cam_row.addStretch()
+        self._camera_btn = QPushButton(
+            "Stop Camera" if camera_active else "Start Camera"
+        )
+        self._camera_btn.setCheckable(True)
+        self._camera_btn.setChecked(camera_active)
+        self._camera_btn.clicked.connect(self._on_camera)
+        cam_row.addWidget(self._camera_btn)
+        integ_layout.addLayout(cam_row)
+
+        nova_row = QHBoxLayout()
+        nova_row.addWidget(QLabel("Launch monitor:"))
+        nova_row.addStretch()
+        self._nova_btn = QPushButton(
+            "Stop Nova" if nova_active else "Start Nova"
+        )
+        self._nova_btn.setCheckable(True)
+        self._nova_btn.setChecked(nova_active)
+        self._nova_btn.clicked.connect(self._on_nova)
+        nova_row.addWidget(self._nova_btn)
+        integ_layout.addLayout(nova_row)
+
+        obs_row = QHBoxLayout()
+        obs_row.addWidget(QLabel("OBS overlay:"))
+        obs_row.addStretch()
+        self._obs_btn = QPushButton("Configure OBS")
+        self._obs_btn.clicked.connect(self.obs_requested.emit)
+        obs_row.addWidget(self._obs_btn)
+        integ_layout.addLayout(obs_row)
+
+        layout.addWidget(integ_group)
+
+        # ── Close button ──
+        close_row = QHBoxLayout()
+        close_row.addStretch()
+        close_btn = QPushButton("Close")
+        close_btn.clicked.connect(self.accept)
+        close_row.addWidget(close_btn)
+        layout.addLayout(close_row)
+
+        self._apply_theme()
+
+    def _apply_theme(self):
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"QDialog {{ background: {t['dialog_bg']}; color: {t['text']}; }}"
+            f"QLabel {{ color: {t['text']}; }}"
+            f"QGroupBox {{ color: {t['text']}; border: 1px solid {t['border']};"
+            f" border-radius: 4px; margin-top: 8px; padding-top: 16px; }}"
+            f"QGroupBox::title {{ subcontrol-origin: margin;"
+            f" left: 8px; padding: 0 4px; }}"
+        )
+
+    def _on_orient_change(self) -> None:
+        val = self._orient_combo.currentData()
+        self.orientation_changed.emit(val)
+
+    def _on_camera(self, checked: bool) -> None:
+        self._camera_btn.setText("Stop Camera" if checked else "Start Camera")
+        self.camera_toggled.emit(checked)
+
+    def _on_nova(self, checked: bool) -> None:
+        self._nova_btn.setText("Stop Nova" if checked else "Start Nova")
+        self.nova_toggled.emit(checked)

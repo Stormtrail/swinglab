@@ -148,8 +148,12 @@ class CoPCalculator:
 
     MIN_TOTAL = 0.5  # minimum total load in kg to compute valid CoP
 
-    def __init__(self, noise_floor_kg: float = 0.0) -> None:
+    def __init__(self, noise_floor_kg: float = 0.0,
+                 board_width: float = BOARD_WIDTH,
+                 board_length: float = BOARD_LENGTH) -> None:
         self._noise_floor = noise_floor_kg
+        self._board_width = board_width
+        self._board_length = board_length
 
     @property
     def noise_floor_kg(self) -> float:
@@ -176,8 +180,8 @@ class CoPCalculator:
             return None
 
         # CoP in mm relative to board center
-        cop_x = (BOARD_WIDTH / 2) * ((tr + br) - (tl + bl)) / total
-        cop_y = (BOARD_LENGTH / 2) * ((tl + tr) - (bl + br)) / total
+        cop_x = (self._board_width / 2) * ((tr + br) - (tl + bl)) / total
+        cop_y = (self._board_length / 2) * ((tl + tr) - (bl + br)) / total
 
         # Weight distribution percentages
         left = tl + bl
