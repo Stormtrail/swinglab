@@ -1,8 +1,11 @@
 """Main application window composing all widgets with a QTimer update loop."""
 
 import glob
+import logging
 import os
 import sys
+
+log = logging.getLogger("shanktuary.main")
 
 from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog
 from PySide6.QtCore import Qt, QTimer
@@ -289,23 +292,27 @@ class MainWindow(QMainWindow):
             self._controls.set_status("Board assignment cancelled", "orange")
 
     def _on_connect(self) -> None:
+        log.info("Connect requested — scanning for boards")
         try:
             # Try DIY force plate first (ESP32 serial)
             from ..board.serial_backend import SerialBackend, find_esp32_port
-            if find_esp32_port() is not None:
+            port = find_esp32_port()
+            if port is not None:
+                log.info("ESP32 found on %s", port)
                 backend = SerialBackend()
                 self._start_backend(backend)
                 self._controls.set_status("Force plate active", "#00cc66")
                 return
         except ImportError:
-            pass  # pyserial not installed
-        except Exception:
-            pass  # no ESP32 found, fall through to WBB
+            log.debug("pyserial not installed, skipping ESP32")
+        except Exception as e:
+            log.debug("ESP32 scan failed: %s", e)
 
         try:
             if sys.platform == "linux":
                 from ..board.evdev_backend import EvdevBackend, enumerate_board_devices
                 paths = enumerate_board_devices()
+                log.info("evdev: found %d WBB device(s)", len(paths))
                 if len(paths) >= 2:
                     board_a = EvdevBackend(device_path=paths[0])
                     board_b = EvdevBackend(device_path=paths[1])
@@ -317,6 +324,7 @@ class MainWindow(QMainWindow):
             else:
                 from ..board.hid_backend import HidBackend, enumerate_boards
                 devices = enumerate_boards()
+                log.info("HID: found %d WBB device(s)", len(devices))
                 if len(devices) >= 2:
                     board_a = HidBackend(device_path=devices[0]["path"])
                     board_b = HidBackend(device_path=devices[1]["path"])
@@ -327,6 +335,7 @@ class MainWindow(QMainWindow):
                 backend = HidBackend()
             self._start_backend(backend)
         except Exception as e:
+            log.error("Board connection failed: %s", e, exc_info=True)
             self._controls.set_status(f"Error: {e}", "#cc3333")
 
     def _on_record(self) -> None:
@@ -662,6 +671,7 @@ class MainWindow(QMainWindow):
         return None
 
     def _on_camera_toggle(self, start: bool) -> None:
+        log.info("Camera toggle: %s", "start" if start else "stop")
         if start:
             if not _CAMERA_AVAILABLE:
                 self._controls.set_status(
@@ -813,6 +823,7 @@ class MainWindow(QMainWindow):
             )
 
     def _on_camera_error_multi(self, camera_id: str, msg: str) -> None:
+        log.error("Camera error [%s]: %s", camera_id, msg)
         self._controls.set_status(f"{camera_id}: {msg}", "#cc3333")
         self._viz_tabs.remove_camera_tab(camera_id)
         if self._camera_mgr and not self._camera_mgr.slots:
@@ -1092,6 +1103,7 @@ class MainWindow(QMainWindow):
             rv.set_auto_armed(connected and self._recorder is None)
 
     def _on_nova_error(self, msg: str) -> None:
+        log.error("Nova error: %s", msg)
         self._controls.set_status(f"Nova: {msg}", "#cc3333")
         self._nova_active = False
         self._nova_thread = None

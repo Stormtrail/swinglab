@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from dataclasses import dataclass
+
+log = logging.getLogger("shanktuary.camera")
 
 
 @dataclass
@@ -30,6 +33,8 @@ def enumerate_cameras(max_index: int = 10) -> list[CameraInfo]:
 
     # On Windows, use DirectShow backend for better device names
     backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+    log.info("Enumerating cameras (max_index=%d, backend=%s)",
+             max_index, "DirectShow" if sys.platform == "win32" else "default")
 
     for idx in range(max_index):
         cap = cv2.VideoCapture(idx, backend)
@@ -49,11 +54,13 @@ def enumerate_cameras(max_index: int = 10) -> list[CameraInfo]:
                 if friendly:
                     label = f"{friendly} (#{idx})"
 
+            log.info("  Found camera %d: %s (%dx%d)", idx, label, w, h)
             cameras.append(CameraInfo(index=idx, name=label, width=w, height=h))
             cap.release()
         else:
             cap.release()
 
+    log.info("Camera enumeration complete: %d camera(s) found", len(cameras))
     return cameras
 
 

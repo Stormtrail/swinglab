@@ -11,6 +11,9 @@ from wbb_golf.ui.main_window import MainWindow
 
 
 def main():
+    from wbb_golf.logging_config import setup_logging
+    setup_logging()
+
     parser = argparse.ArgumentParser(description="Shanktuary Swing Lab — Golf swing force plate analyzer")
     parser.add_argument("--simulate", action="store_true",
                         help="Use synthetic data instead of a real board")

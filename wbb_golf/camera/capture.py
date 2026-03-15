@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import time
@@ -10,6 +11,8 @@ from dataclasses import dataclass
 
 import numpy as np
 from PySide6.QtCore import QThread, Signal
+
+log = logging.getLogger("shanktuary.camera")
 
 _MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/"
@@ -92,6 +95,7 @@ class CameraCaptureThread(QThread):
             import cv2
             import mediapipe as mp
         except ImportError as exc:
+            log.error("Camera dependencies missing: %s", exc)
             self.error.emit(
                 f"Camera requires opencv-python and mediapipe: {exc}\n"
                 "Install with: pip install opencv-python mediapipe"
@@ -101,13 +105,23 @@ class CameraCaptureThread(QThread):
         try:
             model_path = _ensure_model()
         except Exception as exc:
+            log.error("Failed to download pose model: %s", exc)
             self.error.emit(f"Failed to download pose model: {exc}")
             return
 
         # Use DirectShow on Windows — MSMF has issues with many USB webcams
         backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+        backend_name = "DirectShow" if sys.platform == "win32" else "default"
+        log.info(
+            "Opening camera device %s with %s backend",
+            self._device_index, backend_name,
+        )
         cap = cv2.VideoCapture(self._device_index, backend)
         if not cap.isOpened():
+            log.error(
+                "Cannot open camera device %s (backend=%s)",
+                self._device_index, backend_name,
+            )
             self.error.emit(f"Cannot open camera device {self._device_index}")
             return
 
@@ -126,6 +140,11 @@ class CameraCaptureThread(QThread):
             self._actual_fps = hw_fps
         else:
             self._actual_fps = self._target_fps
+        log.info(
+            "Camera %s opened: %dx%d @ %.1f fps (requested %sx%s @ %.1f)",
+            self._device_index, self._actual_width, self._actual_height,
+            self._actual_fps, self._width, self._height, self._target_fps,
+        )
 
         BaseOptions = mp.tasks.BaseOptions
         PoseLandmarker = mp.tasks.vision.PoseLandmarker
