@@ -146,20 +146,29 @@ class CameraCaptureThread(QThread):
             self._actual_fps, self._width, self._height, self._target_fps,
         )
 
-        BaseOptions = mp.tasks.BaseOptions
-        PoseLandmarker = mp.tasks.vision.PoseLandmarker
-        PoseLandmarkerOptions = mp.tasks.vision.PoseLandmarkerOptions
-        RunningMode = mp.tasks.vision.RunningMode
+        log.info("Camera %s: loading pose model from %s", self._device_index, model_path)
+        try:
+            BaseOptions = mp.tasks.BaseOptions
+            PoseLandmarker = mp.tasks.vision.PoseLandmarker
+            PoseLandmarkerOptions = mp.tasks.vision.PoseLandmarkerOptions
+            RunningMode = mp.tasks.vision.RunningMode
 
-        options = PoseLandmarkerOptions(
-            base_options=BaseOptions(model_asset_path=model_path),
-            running_mode=RunningMode.VIDEO,
-            num_poses=1,
-            min_pose_detection_confidence=0.5,
-            min_pose_presence_confidence=0.5,
-            min_tracking_confidence=0.5,
-        )
-        landmarker = PoseLandmarker.create_from_options(options)
+            options = PoseLandmarkerOptions(
+                base_options=BaseOptions(model_asset_path=model_path),
+                running_mode=RunningMode.VIDEO,
+                num_poses=1,
+                min_pose_detection_confidence=0.5,
+                min_pose_presence_confidence=0.5,
+                min_tracking_confidence=0.5,
+            )
+            landmarker = PoseLandmarker.create_from_options(options)
+            log.info("Camera %s: pose model loaded", self._device_index)
+        except Exception as exc:
+            log.error("Camera %s: pose model failed to load: %s",
+                      self._device_index, exc, exc_info=True)
+            # Run without pose detection rather than failing entirely
+            landmarker = None
+            log.info("Camera %s: continuing without pose detection", self._device_index)
 
         self._running = True
         interval = 1.0 / self._target_fps
@@ -201,7 +210,7 @@ class CameraCaptureThread(QThread):
 
                 landmarks = None
                 world_landmarks = None
-                if self._pose_enabled:
+                if self._pose_enabled and landmarker is not None:
                     rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
                     result = landmarker.detect_for_video(mp_image, frame_ts_ms)
@@ -223,7 +232,8 @@ class CameraCaptureThread(QThread):
                 if sleep_time > 0:
                     time.sleep(sleep_time)
         finally:
-            landmarker.close()
+            if landmarker is not None:
+                landmarker.close()
             cap.release()
 
     def stop(self) -> None:
