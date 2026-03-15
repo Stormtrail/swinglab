@@ -125,6 +125,11 @@ class CameraCaptureThread(QThread):
             self.error.emit(f"Cannot open camera device {self._device_index}")
             return
 
+        # Force BGR output — DirectShow may deliver raw YUYV/NV12 otherwise
+        cap.set(cv2.CAP_PROP_CONVERT_RGB, 1)
+        # Prefer MJPG codec — widely supported and avoids color conversion issues
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+
         # Apply requested resolution and fps
         if self._width is not None:
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
@@ -140,10 +145,14 @@ class CameraCaptureThread(QThread):
             self._actual_fps = hw_fps
         else:
             self._actual_fps = self._target_fps
+        # Log actual codec in use
+        fourcc_int = int(cap.get(cv2.CAP_PROP_FOURCC))
+        fourcc_str = "".join(chr((fourcc_int >> (8 * i)) & 0xFF) for i in range(4))
         log.info(
-            "Camera %s opened: %dx%d @ %.1f fps (requested %sx%s @ %.1f)",
+            "Camera %s opened: %dx%d @ %.1f fps, codec=%s (requested %sx%s @ %.1f)",
             self._device_index, self._actual_width, self._actual_height,
-            self._actual_fps, self._width, self._height, self._target_fps,
+            self._actual_fps, fourcc_str, self._width, self._height,
+            self._target_fps,
         )
 
         log.info("Camera %s: loading pose model from %s", self._device_index, model_path)
@@ -205,9 +214,12 @@ class CameraCaptureThread(QThread):
                 frames_read += 1
                 if frames_read == 1:
                     log.info(
-                        "Camera %s: first frame received (%dx%d, %d channels)",
+                        "Camera %s: first frame received (%dx%d, %d channels, "
+                        "stride=%s, contiguous=%s, dtype=%s)",
                         self._device_index, frame.shape[1], frame.shape[0],
                         frame.shape[2] if frame.ndim == 3 else 1,
+                        frame.strides, frame.flags["C_CONTIGUOUS"],
+                        frame.dtype,
                     )
 
                 # Ensure 3-channel BGR — some backends return BGRA
