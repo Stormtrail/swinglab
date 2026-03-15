@@ -125,9 +125,9 @@ class CameraCaptureThread(QThread):
             self.error.emit(f"Cannot open camera device {self._device_index}")
             return
 
-        # Force BGR output — DirectShow may deliver raw YUYV/NV12 otherwise
+        # Tell OpenCV to convert frames to BGR regardless of native codec
         cap.set(cv2.CAP_PROP_CONVERT_RGB, 1)
-        # Prefer MJPG codec — widely supported and avoids color conversion issues
+        # Try MJPG first (best compatibility), fall back to camera default
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
 
         # Apply requested resolution and fps
@@ -222,9 +222,15 @@ class CameraCaptureThread(QThread):
                         frame.dtype,
                     )
 
-                # Ensure 3-channel BGR — some backends return BGRA
-                if frame.ndim == 3 and frame.shape[2] == 4:
+                # Normalise to 3-channel contiguous BGR regardless of codec
+                if frame.ndim == 2:
+                    # Greyscale (e.g. IR camera) → BGR
+                    frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+                elif frame.ndim == 3 and frame.shape[2] == 4:
+                    # BGRA → BGR
                     frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+                if not frame.flags["C_CONTIGUOUS"]:
+                    frame = np.ascontiguousarray(frame)
 
                 frame_ts_ms += int(interval * 1000)
 
