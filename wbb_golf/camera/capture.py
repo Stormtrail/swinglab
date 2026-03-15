@@ -204,7 +204,15 @@ class CameraCaptureThread(QThread):
                 consecutive_failures = 0
                 frames_read += 1
                 if frames_read == 1:
-                    log.info("Camera %s: first frame received", self._device_index)
+                    log.info(
+                        "Camera %s: first frame received (%dx%d, %d channels)",
+                        self._device_index, frame.shape[1], frame.shape[0],
+                        frame.shape[2] if frame.ndim == 3 else 1,
+                    )
+
+                # Ensure 3-channel BGR — some backends return BGRA
+                if frame.ndim == 3 and frame.shape[2] == 4:
+                    frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
 
                 frame_ts_ms += int(interval * 1000)
 

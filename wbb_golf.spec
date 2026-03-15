@@ -3,25 +3,37 @@
 
 import os
 import sys
-from PyInstaller.utils.hooks import collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_data_files, collect_submodules
 
 block_cipher = None
 
+# --- MediaPipe native bindings (pose model needs mediapipe.tasks.c) ---
+
+mp_binaries = []
+mp_datas = []
+mp_hiddenimports = []
+try:
+    mp_binaries = collect_dynamic_libs("mediapipe")
+    mp_datas = collect_data_files("mediapipe")
+    mp_hiddenimports = collect_submodules("mediapipe.tasks")
+except Exception:
+    pass  # mediapipe not installed — camera/pose features will be unavailable
+
 # --- Platform-specific configuration ---
 
-binaries = []
-hiddenimports = []
+binaries = mp_binaries
+hiddenimports = mp_hiddenimports
 excludes = []
 icon_path = None
 
 if sys.platform == "win32":
-    binaries = collect_dynamic_libs("hid")
-    hiddenimports = ["hid"]
+    binaries += collect_dynamic_libs("hid")
+    hiddenimports += ["hid"]
     excludes = ["evdev"]
     icon_path = os.path.join("assets", "wbb-golf.ico")
 
 elif sys.platform == "linux":
-    hiddenimports = ["evdev"]
+    hiddenimports += ["evdev"]
     excludes = ["hid"]
 
 elif sys.platform == "darwin":
@@ -39,7 +51,7 @@ a = Analysis(
     datas=[
         (os.path.join("wbb_golf", "coach", "data", "*.json"), os.path.join("wbb_golf", "coach", "data")),
         (os.path.join("wbb_golf", "obs", "overlay.html"), os.path.join("wbb_golf", "obs")),
-    ],
+    ] + mp_datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

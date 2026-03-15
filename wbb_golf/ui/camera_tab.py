@@ -95,7 +95,8 @@ class CameraTabWidget(QWidget):
         h, w = img.shape[:2]
 
         # BGR -> RGB -> QImage -> QPixmap (full resolution)
-        qimg = QImage(img.data, w, h, 3 * w, QImage.Format_RGB888).rgbSwapped()
+        # Use actual stride — some cameras/backends return padded or 4-channel frames
+        qimg = QImage(img.data, w, h, img.strides[0], QImage.Format_RGB888).rgbSwapped()
         pixmap = QPixmap.fromImage(qimg)
 
         # Accumulate trail BEFORE painting so current frame is included
@@ -153,7 +154,7 @@ class CameraTabWidget(QWidget):
         if not self.isVisible():
             return
         h, w = frame_bgr.shape[:2]
-        qimg = QImage(frame_bgr.data, w, h, 3 * w, QImage.Format_RGB888).rgbSwapped()
+        qimg = QImage(frame_bgr.data, w, h, frame_bgr.strides[0], QImage.Format_RGB888).rgbSwapped()
         pixmap = QPixmap.fromImage(qimg)
 
         if self._trail_visible and landmarks:
