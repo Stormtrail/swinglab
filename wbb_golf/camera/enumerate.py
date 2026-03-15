@@ -73,9 +73,12 @@ def _get_windows_camera_name(index: int) -> str | None:
             "Where-Object { $_.PNPClass -eq 'Camera' -or $_.PNPClass -eq 'Image' } | "
             "Select-Object -ExpandProperty Name"
         )
+        kwargs = {"capture_output": True, "text": True, "timeout": 5}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         result = subprocess.run(
             ["powershell", "-NoProfile", "-Command", ps_cmd],
-            capture_output=True, text=True, timeout=5,
+            **kwargs,
         )
         if result.returncode == 0:
             names = [n.strip() for n in result.stdout.strip().splitlines() if n.strip()]

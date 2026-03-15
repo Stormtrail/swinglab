@@ -164,13 +164,38 @@ class CameraCaptureThread(QThread):
         self._running = True
         interval = 1.0 / self._target_fps
         frame_ts_ms = 0
+        consecutive_failures = 0
+        max_failures = 90  # ~3 seconds at 30fps
+        frames_read = 0
 
         try:
             while self._running:
                 t0 = time.monotonic()
                 ok, frame = cap.read()
                 if not ok:
+                    consecutive_failures += 1
+                    if consecutive_failures == 1:
+                        log.warning("Camera %s: frame read failed", self._device_index)
+                    if consecutive_failures >= max_failures:
+                        log.error(
+                            "Camera %s: %d consecutive read failures, giving up",
+                            self._device_index, consecutive_failures,
+                        )
+                        self.error.emit(
+                            f"Camera {self._device_index} stopped responding"
+                        )
+                        break
+                    time.sleep(0.01)
                     continue
+                if consecutive_failures > 0:
+                    log.info(
+                        "Camera %s: recovered after %d failed reads",
+                        self._device_index, consecutive_failures,
+                    )
+                consecutive_failures = 0
+                frames_read += 1
+                if frames_read == 1:
+                    log.info("Camera %s: first frame received", self._device_index)
 
                 frame_ts_ms += int(interval * 1000)
 
