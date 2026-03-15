@@ -5,7 +5,7 @@ import sys
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QLabel, QPushButton, QHBoxLayout,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 
 from . import theme
 
@@ -23,14 +23,16 @@ _INSTRUCTIONS = {
         "Windows Bluetooth Setup",
         "<ol>"
         "<li>Turn the Wii Balance Board upside-down and open the battery compartment.</li>"
-        "<li>Open <b>Settings → Bluetooth &amp; devices → Add device</b>.</li>"
+        "<li>Open <b>Settings \u2192 Bluetooth &amp; devices \u2192 Add device</b>.</li>"
         "<li>Click <b>Bluetooth</b>.</li>"
         "<li>Press the red <b>SYNC</b> button inside the battery compartment. "
         "The blue LED on the board will start blinking.</li>"
         "<li>Select <b>Nintendo RVL-WBC-01</b> when it appears.</li>"
-        "<li>If prompted for a PIN, leave it blank and click <b>Next</b>.</li>"
-        "<li>Wait for Windows to finish pairing — the LED will stay solid.</li>"
-        "<li>Close this dialog and click <b>Connect Board</b> in the Settings menu.</li>"
+        "<li>When prompted for a PIN, use the <b>Pair Board</b> button below "
+        "to get your PIN \u2014 leaving it blank will <b>not</b> work on Windows.</li>"
+        "<li>Wait for Windows to finish pairing.</li>"
+        "<li>Click <b>Connect Board</b> below to start using your board \u2014 "
+        "the LED will stay solid once connected.</li>"
         "</ol>"
         "<p><i>Repeat for a second board if using a dual-board setup.</i></p>"
     ),
@@ -38,12 +40,13 @@ _INSTRUCTIONS = {
         "macOS Bluetooth Setup",
         "<ol>"
         "<li>Turn the Wii Balance Board upside-down and open the battery compartment.</li>"
-        "<li>Open <b>System Settings → Bluetooth</b>.</li>"
+        "<li>Open <b>System Settings \u2192 Bluetooth</b>.</li>"
         "<li>Press the red <b>SYNC</b> button inside the battery compartment. "
         "The blue LED on the board will start blinking.</li>"
         "<li>Click <b>Connect</b> next to <b>Nintendo RVL-WBC-01</b> when it appears.</li>"
-        "<li>Wait for macOS to finish pairing — the LED will stay solid.</li>"
-        "<li>Close this dialog and click <b>Connect Board</b> in the Settings menu.</li>"
+        "<li>Wait for macOS to finish pairing.</li>"
+        "<li>Click <b>Connect Board</b> below to start using your board \u2014 "
+        "the LED will stay solid once connected.</li>"
         "</ol>"
         "<p><i>Repeat for a second board if using a dual-board setup.</i></p>"
     ),
@@ -57,8 +60,9 @@ _INSTRUCTIONS = {
         "The blue LED on the board will start blinking.</li>"
         "<li>Click <b>Pair</b> next to <b>Nintendo RVL-WBC-01</b> when it appears.</li>"
         "<li>Once paired, <b>trust</b> the device so it auto-reconnects.</li>"
-        "<li>Wait for pairing to finish — the LED will stay solid.</li>"
-        "<li>Close this dialog and click <b>Connect Board</b> in the Settings menu.</li>"
+        "<li>Wait for pairing to finish.</li>"
+        "<li>Click <b>Connect Board</b> below to start using your board \u2014 "
+        "the LED will stay solid once connected.</li>"
         "</ol>"
         "<p><b>Terminal alternative (bluetoothctl):</b></p>"
         "<pre>"
@@ -76,6 +80,9 @@ _INSTRUCTIONS = {
 
 class FirstLaunchDialog(QDialog):
     """Shows OS-specific Bluetooth pairing instructions on first launch."""
+
+    pair_requested = Signal()
+    connect_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -115,6 +122,27 @@ class FirstLaunchDialog(QDialog):
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
+
+        # Show Pair Board button on Windows
+        if os_key == "windows":
+            pair_btn = QPushButton("Pair Board")
+            pair_btn.setMinimumWidth(120)
+            pair_btn.setStyleSheet(
+                "background: #2266aa; color: white; padding: 8px 16px;"
+                " font-weight: bold; border-radius: 4px;"
+            )
+            pair_btn.clicked.connect(self.pair_requested.emit)
+            btn_row.addWidget(pair_btn)
+
+        connect_btn = QPushButton("Connect Board")
+        connect_btn.setMinimumWidth(120)
+        connect_btn.setStyleSheet(
+            "background: #22aa44; color: white; padding: 8px 16px;"
+            " font-weight: bold; border-radius: 4px;"
+        )
+        connect_btn.clicked.connect(self.connect_requested.emit)
+        btn_row.addWidget(connect_btn)
+
         ok_btn = QPushButton("Got it!")
         ok_btn.setMinimumWidth(120)
         ok_btn.clicked.connect(self.accept)

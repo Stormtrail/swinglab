@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 import urllib.request
 from dataclasses import dataclass
@@ -103,7 +104,9 @@ class CameraCaptureThread(QThread):
             self.error.emit(f"Failed to download pose model: {exc}")
             return
 
-        cap = cv2.VideoCapture(self._device_index)
+        # Use DirectShow on Windows — MSMF has issues with many USB webcams
+        backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+        cap = cv2.VideoCapture(self._device_index, backend)
         if not cap.isOpened():
             self.error.emit(f"Cannot open camera device {self._device_index}")
             return

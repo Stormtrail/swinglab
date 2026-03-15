@@ -487,11 +487,18 @@ class DashboardContainer(QMainWindow):
             first_tab = next(iter(self._camera_tabs.values()))
             first_tab.show_playback_frame(frame_bgr)
 
-    def add_nova_shot(self, shot) -> None:
-        self._launch_monitor.add_shot(shot)
+    def add_nova_shot(self, shot, recording_tag: str | None = None) -> None:
+        self._launch_monitor.add_shot(shot, recording_tag=recording_tag)
+
+    def tag_last_nova_shot(self, recording_tag: str) -> None:
+        self._launch_monitor.tag_last_shot(recording_tag)
 
     def set_nova_connection(self, connected: bool, text: str) -> None:
         self._launch_monitor.set_connection_status(connected, text)
+
+    @property
+    def launch_monitor(self) -> LaunchMonitorTab:
+        return self._launch_monitor
 
     @property
     def coach_panel(self) -> CoachPanel:

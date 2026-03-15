@@ -179,6 +179,9 @@ class MainWindow(QMainWindow):
         # Coach panel settings
         self._viz_tabs.coach_panel.settings_requested.connect(self._on_coach_settings)
 
+        # Shot history replay
+        self._viz_tabs.launch_monitor.replay_requested.connect(self._start_playback)
+
         # Recording view signals (forwarded through DashboardContainer)
         self._viz_tabs.start_recording_requested.connect(self._on_start_recording)
         self._viz_tabs.stop_recording_requested.connect(self._on_stop_record)
@@ -197,6 +200,8 @@ class MainWindow(QMainWindow):
             from .first_launch_dialog import FirstLaunchDialog
             from .settings_config import save_settings
             dlg = FirstLaunchDialog(self)
+            dlg.pair_requested.connect(self._on_pair)
+            dlg.connect_requested.connect(self._on_connect)
             dlg.exec()
             self._settings["first_launch_done"] = True
             save_settings(self._settings)
@@ -409,6 +414,12 @@ class MainWindow(QMainWindow):
             self._controls.set_status(msg, "#cccc00")
 
     def _on_playback(self) -> None:
+        from .shot_library_dialog import ShotLibraryDialog
+        dlg = ShotLibraryDialog(self)
+        if dlg.exec() == QDialog.Accepted and dlg.selected_csv_path:
+            self._start_playback(dlg.selected_csv_path)
+            return
+        # User clicked "Browse CSV..." or closed — fall back to file dialog
         path, _ = QFileDialog.getOpenFileName(
             self, "Open Recording", get_data_dir(), "CSV Files (*.csv)"
         )
@@ -1033,7 +1044,8 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def _on_nova_shot(self, shot) -> None:
-        self._viz_tabs.add_nova_shot(shot)
+        tag = self._recorder.timestamp_tag if self._recorder else None
+        self._viz_tabs.add_nova_shot(shot, recording_tag=tag)
         self._weight_bars.set_last_shot(shot)
         # Cache Nova values for the key metrics bar
         ball = shot.ball
@@ -1124,6 +1136,9 @@ class MainWindow(QMainWindow):
         # 3. Create SwingRecorder and write pre-roll CoP data
         self._recorder = SwingRecorder()
         self._recorder.start()
+        # Tag the shot that triggered this auto-capture for replay
+        if self._recorder.timestamp_tag:
+            self._viz_tabs.tag_last_nova_shot(self._recorder.timestamp_tag)
         for bs in cop_preroll:
             self._recorder.write(bs.sample, compression=bs.compression,
                                  torque=bs.torque)

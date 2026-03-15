@@ -1,16 +1,24 @@
 """Launch Monitor tab displaying Nova shot data and history."""
 
+import os
+
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGroupBox,
-    QGridLayout, QListWidget,
+    QGridLayout, QListWidget, QListWidgetItem,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 
 from . import theme
+from ..recording.recorder import get_data_dir
+
+
+_USER_ROLE_TAG = Qt.UserRole  # stores timestamp tag string on list items
 
 
 class LaunchMonitorTab(QWidget):
     """Displays ball data, club data, and shot history from the Nova launch monitor."""
+
+    replay_requested = Signal(str)  # emits CSV path
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -87,6 +95,7 @@ class LaunchMonitorTab(QWidget):
         right.addWidget(self._history_label)
 
         self._history_list = QListWidget()
+        self._history_list.itemDoubleClicked.connect(self._on_shot_double_click)
         right.addWidget(self._history_list)
         layout.addLayout(right, stretch=1)
 
@@ -94,8 +103,12 @@ class LaunchMonitorTab(QWidget):
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
 
-    def add_shot(self, shot) -> None:
-        """Update current data display and prepend to history."""
+    def add_shot(self, shot, recording_tag: str | None = None) -> None:
+        """Update current data display and prepend to history.
+
+        If *recording_tag* is provided the history item becomes clickable
+        for replay (double-click opens the matching swing CSV).
+        """
         ball = shot.ball
         club = shot.club
 
@@ -125,9 +138,37 @@ class LaunchMonitorTab(QWidget):
         # History (newest on top)
         speed_str = fmt(ball.speed) if ball.speed is not None else "?"
         spin_str = fmt(ball.total_spin, 0) if ball.total_spin is not None else "?"
-        self._history_list.insertItem(
-            0, f"#{shot.shot_number}  Speed: {speed_str}  Spin: {spin_str}"
-        )
+        label = f"#{shot.shot_number}  Speed: {speed_str}  Spin: {spin_str}"
+        if recording_tag:
+            label += "  \u25b6"  # ▶ indicator that replay is available
+        item = QListWidgetItem(label)
+        if recording_tag:
+            item.setData(_USER_ROLE_TAG, recording_tag)
+            item.setToolTip("Double-click to replay this swing")
+        self._history_list.insertItem(0, item)
+
+    def tag_last_shot(self, recording_tag: str) -> None:
+        """Retroactively tag the most recent history item with a recording tag.
+
+        Used by auto-trigger: the shot arrives before the recorder starts,
+        so the tag is applied after recording begins.
+        """
+        if self._history_list.count() == 0:
+            return
+        item = self._history_list.item(0)
+        if item.data(_USER_ROLE_TAG):
+            return  # already tagged
+        item.setData(_USER_ROLE_TAG, recording_tag)
+        item.setText(item.text() + "  \u25b6")
+        item.setToolTip("Double-click to replay this swing")
+
+    def _on_shot_double_click(self, item: QListWidgetItem) -> None:
+        tag = item.data(_USER_ROLE_TAG)
+        if not tag:
+            return
+        csv_path = os.path.join(get_data_dir(), f"swing_{tag}.csv")
+        if os.path.isfile(csv_path):
+            self.replay_requested.emit(csv_path)
 
     def set_connection_status(self, connected: bool, text: str) -> None:
         """Update the connection status label."""
