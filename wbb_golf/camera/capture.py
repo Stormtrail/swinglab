@@ -246,7 +246,7 @@ class CameraCaptureThread(QThread):
                         world_landmarks = result.pose_world_landmarks[0]
 
                 pf = PoseFrame(
-                    image=frame,
+                    image=frame.copy(),
                     timestamp=time.monotonic(),
                     landmarks=landmarks,
                     world_landmarks=world_landmarks,
