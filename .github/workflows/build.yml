@@ -8,18 +8,7 @@ on:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            artifact: ShanktaurySwingLab-Setup-windows
-          - os: macos-latest
-            artifact: ShanktaurySwingLab-macos
-          - os: ubuntu-22.04
-            artifact: ShanktaurySwingLab-linux
-
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
 
     steps:
       - uses: actions/checkout@v4
@@ -28,13 +17,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Install PySide6 system deps (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libegl1 libxkbcommon0 libxcb-cursor0 libxcb-icccm4 \
-            libxcb-keysyms1 libxcb-shape0 libdbus-1-3 patchelf
 
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
@@ -47,9 +29,7 @@ jobs:
       - name: Build with PyInstaller
         run: pyinstaller wbb_golf.spec
 
-      # ── Windows: Inno Setup installer ──
       - name: Determine version
-        if: runner.os == 'Windows'
         id: version
         shell: bash
         run: |
@@ -60,80 +40,16 @@ jobs:
           fi
 
       - name: Build Windows installer
-        if: runner.os == 'Windows'
         uses: Minionguyjpro/Inno-Setup-Action@v1.2.5
         with:
           path: installer/wbb-golf.iss
           options: /DMyAppVersion=${{ steps.version.outputs.ver }}
 
       - name: Upload Windows artifact
-        if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: ShanktaurySwingLab-Setup-windows
           path: dist/ShanktaurySwingLab-Setup-*.exe
-
-      # ── macOS: create .icns then .dmg ──
-      - name: Generate .icns icon
-        if: runner.os == 'macOS'
-        run: |
-          mkdir -p wbb-golf.iconset
-          sips -z 1024 1024 assets/wbb-golf.ico --out wbb-golf.iconset/icon_512x512@2x.png 2>/dev/null || true
-          for size in 16 32 64 128 256 512; do
-            sips -z $size $size wbb-golf.iconset/icon_512x512@2x.png --out "wbb-golf.iconset/icon_${size}x${size}.png" 2>/dev/null || true
-          done
-          # Create retina variants
-          for size in 16 32 128 256; do
-            double=$((size * 2))
-            cp "wbb-golf.iconset/icon_${double}x${double}.png" "wbb-golf.iconset/icon_${size}x${size}@2x.png" 2>/dev/null || true
-          done
-          iconutil -c icns wbb-golf.iconset -o assets/wbb-golf.icns 2>/dev/null || echo "icns generation skipped"
-
-      - name: Re-run PyInstaller with .icns
-        if: runner.os == 'macOS' && hashFiles('assets/wbb-golf.icns') != ''
-        run: pyinstaller wbb_golf.spec
-
-      - name: Create DMG
-        if: runner.os == 'macOS'
-        run: |
-          brew install create-dmg
-          create-dmg \
-            --volname "Shanktuary Swing Lab" \
-            --window-size 600 400 \
-            --icon-size 128 \
-            --app-drop-link 425 200 \
-            --icon "ShanktaurySwingLab.app" 175 200 \
-            "dist/ShanktaurySwingLab.dmg" \
-            "dist/ShanktaurySwingLab.app" \
-          || true
-          # Fallback: if .app wasn't produced, package the folder
-          if [ ! -f dist/ShanktaurySwingLab.dmg ]; then
-            hdiutil create -volname "ShanktaurySwingLab" \
-              -srcfolder dist/ShanktaurySwingLab \
-              -ov -format UDZO \
-              dist/ShanktaurySwingLab.dmg
-          fi
-
-      - name: Upload macOS artifact
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: dist/ShanktaurySwingLab.dmg
-
-      # ── Linux: AppImage ──
-      - name: Build AppImage
-        if: runner.os == 'Linux'
-        run: |
-          chmod +x installer/build-appimage.sh
-          installer/build-appimage.sh
-
-      - name: Upload Linux artifact
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: dist/ShanktaurySwingLab-*.AppImage
 
   # ── Attach all artifacts to GitHub Release on tag push ──
   release:
