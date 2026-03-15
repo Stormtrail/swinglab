@@ -97,8 +97,7 @@ class CameraTabWidget(QWidget):
 
         # Keep a reference so GC can't free the buffer while QImage wraps it
         self._frame_ref = img
-        # OpenCV frames are BGR — use Format_BGR888 directly (no rgbSwapped copy)
-        qimg = QImage(img.data, w, h, 3 * w, QImage.Format_BGR888)
+        qimg = QImage(img.data, w, h, 3 * w, QImage.Format_RGB888).rgbSwapped()
         pixmap = QPixmap.fromImage(qimg)
 
         # Accumulate trail BEFORE painting so current frame is included
@@ -158,7 +157,7 @@ class CameraTabWidget(QWidget):
         frame_bgr = np.ascontiguousarray(frame_bgr)
         h, w = frame_bgr.shape[:2]
         self._frame_ref = frame_bgr
-        qimg = QImage(frame_bgr.data, w, h, 3 * w, QImage.Format_BGR888)
+        qimg = QImage(frame_bgr.data, w, h, 3 * w, QImage.Format_RGB888).rgbSwapped()
         pixmap = QPixmap.fromImage(qimg)
 
         if self._trail_visible and landmarks:
