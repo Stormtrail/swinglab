@@ -59,6 +59,9 @@ class DrawingToolbar(QWidget):
     clear_clicked = Signal()
     trail_toggled = Signal(bool)
     clear_trail_clicked = Signal()
+    skeleton_toggled = Signal(bool)
+    com_toggled = Signal(bool)
+    angles_toggled = Signal(bool)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -159,6 +162,40 @@ class DrawingToolbar(QWidget):
         self._clear_trail_btn.clicked.connect(self.clear_trail_clicked)
         layout.addWidget(self._clear_trail_btn)
 
+        # Separator
+        self._sep4 = QFrame()
+        self._sep4.setFrameShape(QFrame.VLine)
+        self._sep4.setFixedWidth(1)
+        layout.addWidget(self._sep4)
+
+        # Per-camera overlay toggles: S(keleton), C(OM), A(ngles), T(rail)
+        self._skel_btn = QPushButton("S")
+        self._skel_btn.setToolTip("Skeleton")
+        self._skel_btn.setCheckable(True)
+        self._skel_btn.setChecked(True)
+        self._skel_btn.setCursor(Qt.PointingHandCursor)
+        self._skel_btn.setStyleSheet(btn_style)
+        self._skel_btn.toggled.connect(self.skeleton_toggled)
+        layout.addWidget(self._skel_btn)
+
+        self._com_btn = QPushButton("C")
+        self._com_btn.setToolTip("Center of Mass")
+        self._com_btn.setCheckable(True)
+        self._com_btn.setChecked(True)
+        self._com_btn.setCursor(Qt.PointingHandCursor)
+        self._com_btn.setStyleSheet(btn_style)
+        self._com_btn.toggled.connect(self.com_toggled)
+        layout.addWidget(self._com_btn)
+
+        self._angles_btn = QPushButton("A")
+        self._angles_btn.setToolTip("Angles")
+        self._angles_btn.setCheckable(True)
+        self._angles_btn.setChecked(True)
+        self._angles_btn.setCursor(Qt.PointingHandCursor)
+        self._angles_btn.setStyleSheet(btn_style)
+        self._angles_btn.toggled.connect(self.angles_toggled)
+        layout.addWidget(self._angles_btn)
+
         layout.addStretch()
 
         self._btn_style_fn = _btn_style
@@ -185,6 +222,24 @@ class DrawingToolbar(QWidget):
         color_id = self._color_group.id(btn)
         self.color_changed.emit(self._color_buttons[color_id])
 
+    def set_overlay_states(self, skeleton: bool, com: bool, angles: bool, trail: bool) -> None:
+        """Set overlay button states without emitting signals."""
+        self._skel_btn.blockSignals(True)
+        self._skel_btn.setChecked(skeleton)
+        self._skel_btn.blockSignals(False)
+
+        self._com_btn.blockSignals(True)
+        self._com_btn.setChecked(com)
+        self._com_btn.blockSignals(False)
+
+        self._angles_btn.blockSignals(True)
+        self._angles_btn.setChecked(angles)
+        self._angles_btn.blockSignals(False)
+
+        self._trail_btn.blockSignals(True)
+        self._trail_btn.setChecked(trail)
+        self._trail_btn.blockSignals(False)
+
     def apply_theme(self) -> None:
         t = theme.current_theme()
         style = self._btn_style_fn()
@@ -194,6 +249,10 @@ class DrawingToolbar(QWidget):
         self._clear_btn.setStyleSheet(style)
         self._trail_btn.setStyleSheet(style)
         self._clear_trail_btn.setStyleSheet(style)
+        self._skel_btn.setStyleSheet(style)
+        self._com_btn.setStyleSheet(style)
+        self._angles_btn.setStyleSheet(style)
         self._sep1.setStyleSheet(f"color: {t['border']};")
         self._sep2.setStyleSheet(f"color: {t['border']};")
         self._sep3.setStyleSheet(f"color: {t['border']};")
+        self._sep4.setStyleSheet(f"color: {t['border']};")

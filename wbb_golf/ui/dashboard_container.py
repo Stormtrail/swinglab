@@ -19,7 +19,6 @@ from .pressure_dist import PressureDistWidget
 from .heat_map import HeatMapWidget
 from .pressure_line import PressureLineWidget
 from .camera_tab import CameraTabWidget
-from .camera_window import CameraWindow
 from .launch_monitor_tab import LaunchMonitorTab
 from .camera_panel import CameraPanel
 from .recording_mode_view import RecordingModeView
@@ -70,6 +69,52 @@ class _UnclosableDock(QDockWidget):
         )
 
 
+class _CameraDock(QDockWidget):
+    """Closable dock widget for a camera feed.
+
+    Instead of actually closing, emits ``close_requested`` so the
+    application can tear down the camera pipeline properly.
+    """
+
+    close_requested = Signal(str)  # camera_id
+
+    def __init__(self, camera_id: str, title: str, parent=None) -> None:
+        super().__init__(title, parent)
+        self._camera_id = camera_id
+        self._dock_btn = QPushButton("Dock", self)
+        self._dock_btn.setCursor(Qt.PointingHandCursor)
+        self._dock_btn.setFixedSize(50, 22)
+        self._dock_btn.clicked.connect(lambda: self.setFloating(False))
+        self._dock_btn.hide()
+        self.topLevelChanged.connect(self._on_float_changed)
+        theme.get_notifier().theme_changed.connect(self._apply_btn_theme)
+        self._apply_btn_theme()
+
+    @property
+    def camera_id(self) -> str:
+        return self._camera_id
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        event.ignore()
+        self.close_requested.emit(self._camera_id)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._dock_btn.move(self.width() - self._dock_btn.width() - 6, 4)
+
+    def _on_float_changed(self, floating: bool) -> None:
+        self._dock_btn.setVisible(floating)
+        self._dock_btn.raise_()
+
+    def _apply_btn_theme(self) -> None:
+        t = theme.current_theme()
+        self._dock_btn.setStyleSheet(
+            f"QPushButton {{ background: {t['button_bg']}; color: {t['text']};"
+            f" border: none; padding: 1px 8px; border-radius: 3px; font-size: 10px; }}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+        )
+
+
 def _make_dock(title: str, object_name: str, widget: QWidget) -> _UnclosableDock:
     """Create a QDockWidget with consistent settings."""
     dock = _UnclosableDock(title)
@@ -85,7 +130,7 @@ class DashboardContainer(QMainWindow):
     """Dock-based dashboard layout.  Same public API as the old QWidget version."""
 
     camera_add_requested = Signal()
-    camera_window_closed = Signal(str)  # camera_id — emitted when user closes a camera window
+    camera_window_closed = Signal(str)  # camera_id — emitted when user closes a camera dock
     start_recording_requested = Signal()
     stop_recording_requested = Signal()
     exit_setup_requested = Signal()
@@ -109,7 +154,7 @@ class DashboardContainer(QMainWindow):
         self._pressure_dist = PressureDistWidget()
         self._launch_monitor = LaunchMonitorTab()
 
-        # Camera panel (always exists — replaces DualCameraView)
+        # Camera panel (always exists — control hub with sidebar + add button)
         self._camera_panel = CameraPanel()
         self._camera_panel.camera_add_requested.connect(self.camera_add_requested)
 
@@ -121,7 +166,8 @@ class DashboardContainer(QMainWindow):
 
         # Multi-camera tab tracking
         self._camera_tabs: dict[str, CameraTabWidget] = {}
-        self._camera_windows: dict[str, CameraWindow] = {}
+        # Dynamic camera dock tracking
+        self._camera_docks: dict[str, _CameraDock] = {}
 
         # Recording mode state
         self._recording_view: RecordingModeView | None = None
@@ -142,7 +188,7 @@ class DashboardContainer(QMainWindow):
         self._dock_skeleton = _make_dock("Skeleton", "dock_skeleton", self._skeleton_view)
         self._dock_coach = _make_dock("Swing Coach", "dock_coach", self._coach_panel)
 
-        self._all_docks = [
+        self._all_docks: list[QDockWidget] = [
             self._dock_lop, self._dock_camera, self._dock_skeleton,
             self._dock_heatmap, self._dock_balance, self._dock_pressure,
             self._dock_launch, self._dock_coach,
@@ -162,11 +208,15 @@ class DashboardContainer(QMainWindow):
         # Apply default layout
         self._apply_default_layout()
 
-        # Wire camera panel sidebar toggles to skeleton view
+        # Wire camera panel sidebar toggles to skeleton view + all cameras
         self._camera_panel.sidebar.skeleton_toggled.connect(
-            self._skeleton_view.set_skeleton_visible)
+            self._on_global_skeleton_toggled)
         self._camera_panel.sidebar.com_toggled.connect(
-            self._skeleton_view.set_com_visible)
+            self._on_global_com_toggled)
+        self._camera_panel.sidebar.angles_toggled.connect(
+            self._on_global_angles_toggled)
+        self._camera_panel.sidebar.trail_toggled.connect(
+            self._on_global_trail_toggled)
 
         # Try restoring saved layout
         saved = load_dashboard_layout()
@@ -226,6 +276,26 @@ class DashboardContainer(QMainWindow):
             f"}}"
         )
 
+    # --- Global overlay broadcast (sidebar → all cameras + skeleton view) ---
+
+    def _on_global_skeleton_toggled(self, visible: bool) -> None:
+        for cam in self._camera_tabs.values():
+            cam.set_skeleton_visible(visible)
+        self._skeleton_view.set_skeleton_visible(visible)
+
+    def _on_global_com_toggled(self, visible: bool) -> None:
+        for cam in self._camera_tabs.values():
+            cam.set_com_visible(visible)
+        self._skeleton_view.set_com_visible(visible)
+
+    def _on_global_angles_toggled(self, visible: bool) -> None:
+        for cam in self._camera_tabs.values():
+            cam.set_angles_visible(visible)
+
+    def _on_global_trail_toggled(self, visible: bool) -> None:
+        for cam in self._camera_tabs.values():
+            cam.set_trail_visible(visible)
+
     # --- Context menu: Panel visibility + Reset Layout ---
 
     def contextMenuEvent(self, event) -> None:
@@ -278,22 +348,43 @@ class DashboardContainer(QMainWindow):
     # --- Multi-camera tab management ---
 
     def add_camera_tab(self, camera_id: str, label: str) -> CameraTabWidget:
-        """Open a camera in its own floating window. Returns the tab widget."""
-        win = CameraWindow(camera_id, label, parent=None)
-        self._camera_windows[camera_id] = win
-        self._camera_tabs[camera_id] = win.tab
-        win.closed.connect(self.camera_window_closed)
-        win.show()
-        return win.tab
+        """Open a camera in its own dock widget. Returns the tab widget."""
+        tab = CameraTabWidget(camera_id=camera_id)
+        tab.setMinimumSize(80, 60)
+
+        dock = _CameraDock(camera_id, label)
+        dock.setObjectName(f"dock_cam_{camera_id}")
+        dock.setFeatures(
+            QDockWidget.DockWidgetMovable
+            | QDockWidget.DockWidgetFloatable
+            | QDockWidget.DockWidgetClosable
+        )
+        dock.setWidget(tab)
+        dock.close_requested.connect(self.camera_window_closed)
+
+        # Place in the top row, split horizontally next to the last camera
+        # dock (or the Camera control hub if this is the first camera).
+        if self._camera_docks:
+            last_dock = list(self._camera_docks.values())[-1]
+            self.splitDockWidget(last_dock, dock, Qt.Horizontal)
+        else:
+            self.splitDockWidget(self._dock_camera, dock, Qt.Horizontal)
+
+        self._camera_tabs[camera_id] = tab
+        self._camera_docks[camera_id] = dock
+        self._all_docks.append(dock)
+        return tab
 
     def remove_camera_tab(self, camera_id: str) -> None:
-        """Remove a camera tab and close its window."""
+        """Remove a camera tab and its dock widget."""
         self._camera_tabs.pop(camera_id, None)
         self._frame_buffers.pop(camera_id, None)
-        win = self._camera_windows.pop(camera_id, None)
-        if win is not None:
-            win.close()
-            win.deleteLater()
+        dock = self._camera_docks.pop(camera_id, None)
+        if dock is not None:
+            if dock in self._all_docks:
+                self._all_docks.remove(dock)
+            self.removeDockWidget(dock)
+            dock.deleteLater()
 
     def get_camera_tab(self, camera_id: str) -> CameraTabWidget | None:
         return self._camera_tabs.get(camera_id)
@@ -381,11 +472,12 @@ class DashboardContainer(QMainWindow):
         self._recording_view.exit_setup_requested.connect(
             self.exit_setup_requested)
 
-        # Reparent cameras from CameraPanel to RecordingModeView
-        for cam_id in list(self._camera_panel.camera_ids):
-            w = self._camera_panel.remove_camera(cam_id)
-            if w is not None:
-                self._recording_view.add_camera(cam_id, w)
+        # Reparent cameras from their docks to RecordingModeView
+        for cam_id, dock in list(self._camera_docks.items()):
+            tab = self._camera_tabs.get(cam_id)
+            if tab is not None:
+                dock.setWidget(None)
+                self._recording_view.add_camera(cam_id, tab)
 
         # Reparent data widgets from docks to recording view
         for dock, widget, label in self._data_docks:
@@ -417,11 +509,14 @@ class DashboardContainer(QMainWindow):
             dock.setWidget(widget)
             widget.show()
 
-        # Remove cameras from recording view, restore to camera panel
+        # Remove cameras from recording view, restore to their camera docks
         for cam_id in list(self._recording_view.camera_ids):
-            w = self._recording_view.remove_camera(cam_id)
-            if w is not None:
-                self._camera_panel.add_camera(cam_id, w)
+            tab = self._recording_view.remove_camera(cam_id)
+            if tab is not None:
+                dock = self._camera_docks.get(cam_id)
+                if dock is not None:
+                    dock.setWidget(tab)
+                    tab.show()
 
         # Reset central widget to minimal placeholder
         placeholder = QWidget()

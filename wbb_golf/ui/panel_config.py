@@ -11,7 +11,7 @@ CONFIG_DIR = Path.home() / ".config" / "shanktuary"
 CONFIG_FILE = CONFIG_DIR / "dashboard_layout.dat"
 
 # Bump this when the dock widget set changes to invalidate old layouts.
-LAYOUT_VERSION = 2
+LAYOUT_VERSION = 4
 
 
 def save_dashboard_layout(state: QByteArray) -> None:

@@ -6,7 +6,8 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QListWidget,
     QListWidgetItem, QPushButton, QDialogButtonBox, QApplication,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSize
+from PySide6.QtGui import QPixmap, QIcon, QImage
 
 from . import theme
 
@@ -30,6 +31,7 @@ class CameraPickerDialog(QDialog):
 
         # Camera list
         self._list = QListWidget()
+        self._list.setIconSize(QSize(160, 120))
         self._list.itemDoubleClicked.connect(self._on_double_click)
         self._list.currentItemChanged.connect(self._on_selection_changed)
         layout.addWidget(self._list)
@@ -116,6 +118,11 @@ class CameraPickerDialog(QDialog):
             item = QListWidgetItem(f"{cam.name}{res_info}")
             item.setData(Qt.UserRole, cam.index)
             item.setData(Qt.UserRole + 1, cam.backend)
+            if cam.thumbnail is not None:
+                pixmap = QPixmap()
+                pixmap.loadFromData(cam.thumbnail, "JPEG")
+                if not pixmap.isNull():
+                    item.setIcon(QIcon(pixmap))
             self._list.addItem(item)
 
         count = self._list.count()

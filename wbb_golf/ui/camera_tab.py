@@ -80,6 +80,11 @@ class CameraTabWidget(QWidget):
         self._toolbar.trail_toggled.connect(self._on_trail_toggled)
         self._toolbar.clear_trail_clicked.connect(self._on_clear_trail)
 
+        # Per-camera overlay toggles
+        self._toolbar.skeleton_toggled.connect(self._on_skeleton_btn_toggled)
+        self._toolbar.com_toggled.connect(self._on_com_btn_toggled)
+        self._toolbar.angles_toggled.connect(self._on_angles_btn_toggled)
+
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
 
@@ -187,15 +192,42 @@ class CameraTabWidget(QWidget):
 
     def set_skeleton_visible(self, visible: bool) -> None:
         self._skeleton_visible = visible
+        self._toolbar.set_overlay_states(
+            self._skeleton_visible, self._com_visible,
+            self._angles_visible, self._trail_visible,
+        )
 
     def set_com_visible(self, visible: bool) -> None:
         self._com_visible = visible
+        self._toolbar.set_overlay_states(
+            self._skeleton_visible, self._com_visible,
+            self._angles_visible, self._trail_visible,
+        )
 
     def set_angles_visible(self, visible: bool) -> None:
         self._angles_visible = visible
+        self._toolbar.set_overlay_states(
+            self._skeleton_visible, self._com_visible,
+            self._angles_visible, self._trail_visible,
+        )
 
     def set_trail_visible(self, visible: bool) -> None:
         self._trail_visible = visible
+        self._toolbar.set_overlay_states(
+            self._skeleton_visible, self._com_visible,
+            self._angles_visible, self._trail_visible,
+        )
+
+    # -- per-camera overlay button handlers -----------------------------------
+
+    def _on_skeleton_btn_toggled(self, checked: bool) -> None:
+        self._skeleton_visible = checked
+
+    def _on_com_btn_toggled(self, checked: bool) -> None:
+        self._com_visible = checked
+
+    def _on_angles_btn_toggled(self, checked: bool) -> None:
+        self._angles_visible = checked
 
     def apply_theme(self) -> None:
         t = theme.current_theme()
