@@ -95,9 +95,10 @@ class CameraTabWidget(QWidget):
         img = np.ascontiguousarray(pose_frame.image)
         h, w = img.shape[:2]
 
-        # Keep a reference so GC can't free the buffer while QImage wraps it
-        self._frame_ref = img
-        qimg = QImage(img.data, w, h, 3 * w, QImage.Format_RGB888).rgbSwapped()
+        # Create QImage that owns its own buffer, then copy pixels into it.
+        # Avoids PySide6 memoryview issues on Windows/PyInstaller builds.
+        rgb = img[:, :, ::-1].copy()  # BGR→RGB, new contiguous array
+        qimg = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         pixmap = QPixmap.fromImage(qimg)
 
         # Accumulate trail BEFORE painting so current frame is included
@@ -156,8 +157,8 @@ class CameraTabWidget(QWidget):
             return
         frame_bgr = np.ascontiguousarray(frame_bgr)
         h, w = frame_bgr.shape[:2]
-        self._frame_ref = frame_bgr
-        qimg = QImage(frame_bgr.data, w, h, 3 * w, QImage.Format_RGB888).rgbSwapped()
+        rgb = frame_bgr[:, :, ::-1].copy()
+        qimg = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         pixmap = QPixmap.fromImage(qimg)
 
         if self._trail_visible and landmarks:

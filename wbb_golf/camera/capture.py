@@ -221,6 +221,15 @@ class CameraCaptureThread(QThread):
                         frame.strides, frame.flags["C_CONTIGUOUS"],
                         frame.dtype,
                     )
+                    # Diagnostic: save first frame to verify capture data
+                    try:
+                        debug_path = os.path.join(_MODEL_DIR, "debug_frame.png")
+                        cv2.imwrite(debug_path, frame)
+                        log.info("Camera %s: debug frame saved to %s",
+                                 self._device_index, debug_path)
+                    except Exception as exc:
+                        log.warning("Camera %s: failed to save debug frame: %s",
+                                    self._device_index, exc)
 
                 # Normalise to 3-channel contiguous BGR regardless of codec
                 if frame.ndim == 2:
