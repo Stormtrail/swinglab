@@ -8,8 +8,13 @@ from pathlib import Path
 
 def get_log_dir() -> Path:
     """Return the directory for log files."""
-    if getattr(sys, "frozen", False) and sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ShanktaurySwingLab"
+    if getattr(sys, "frozen", False):
+        if sys.platform == "win32":
+            base = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "ShanktaurySwingLab"
+        elif sys.platform == "darwin":
+            base = Path.home() / "Library" / "Application Support" / "ShanktaurySwingLab"
+        else:
+            base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "ShanktaurySwingLab"
     else:
         base = Path(__file__).resolve().parent.parent
     log_dir = base / "logs"

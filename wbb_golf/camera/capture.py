@@ -115,55 +115,84 @@ class CameraCaptureThread(QThread):
 
         # Windows: try backends in order, validate frames.
         # Cameras need warm-up frames before delivering real data.
+        # Some cameras (Razer Kiyo) only work with MSMF, others
+        # (Logitech C920) only with DirectShow.  Device indices may
+        # also differ between backends, so on retry we scan all indices.
         _WARMUP_FRAMES = 30
-        backends = [
-            (cv2.CAP_MSMF, "MSMF"),
-            (cv2.CAP_DSHOW, "DirectShow"),
-        ]
-        for attempt in range(2):  # retry once (enumeration may hold lock)
-            for backend, name in backends:
-                if attempt > 0:
-                    time.sleep(1.0)
-                    log.info("Retry %d: opening camera device %s with %s",
-                             attempt + 1, self._device_index, name)
-                else:
-                    log.info("Opening camera device %s with %s backend",
-                             self._device_index, name)
-                cap = cv2.VideoCapture(self._device_index, backend)
-                if not cap.isOpened():
-                    log.info("Camera %s: %s backend failed to open",
-                             self._device_index, name)
+        _MEAN_THRESH = 15.0
+        _STD_THRESH = 20.0  # real images have spatial variation
+
+        def _try_open(idx, backend, name):
+            """Try opening camera at *idx* with *backend*.
+
+            Returns an opened VideoCapture if the frame passes validation,
+            otherwise releases the capture and returns None.
+            """
+            cap = cv2.VideoCapture(idx, backend)
+            if not cap.isOpened():
+                log.info("Camera %s: %s backend failed to open", idx, name)
+                return None
+
+            self._apply_camera_settings(cap, cv2)
+
+            last_mean = 0.0
+            last_std = 0.0
+            for i in range(_WARMUP_FRAMES):
+                ok, test_frame = cap.read()
+                if not ok or test_frame is None:
                     continue
-
-                # Apply resolution/FPS BEFORE warm-up so the filter graph
-                # is fully configured before we start reading frames
-                self._apply_camera_settings(cap, cv2)
-
-                # Read warm-up frames until we get valid data
-                valid = False
-                for i in range(_WARMUP_FRAMES):
-                    ok, test_frame = cap.read()
-                    if not ok or test_frame is None:
-                        continue
-                    if test_frame.mean() >= 5.0:
-                        log.info(
-                            "Camera %s: using %s backend "
-                            "(valid frame after %d reads, mean=%.1f)",
-                            self._device_index, name, i + 1,
-                            test_frame.mean(),
-                        )
-                        valid = True
-                        break
-
-                if valid:
+                last_mean = float(test_frame.mean())
+                last_std = float(test_frame.std())
+                if last_mean >= _MEAN_THRESH and last_std >= _STD_THRESH:
+                    log.info(
+                        "Camera %s: using %s backend "
+                        "(valid frame after %d reads, mean=%.1f, std=%.1f)",
+                        idx, name, i + 1, last_mean, last_std,
+                    )
                     return cap
 
-                log.info(
-                    "Camera %s: %s backend returned %d blank frames, "
-                    "trying next backend",
-                    self._device_index, name, _WARMUP_FRAMES,
-                )
-                cap.release()
+            log.info(
+                "Camera %s: %s backend rejected after %d frames "
+                "(last mean=%.1f, std=%.1f)",
+                idx, name, _WARMUP_FRAMES, last_mean, last_std,
+            )
+            cap.release()
+            return None
+
+        # --- Pass 1: try requested index with each backend ---
+        for backend, name in [(cv2.CAP_MSMF, "MSMF"), (cv2.CAP_DSHOW, "DirectShow")]:
+            log.info("Opening camera device %s with %s backend",
+                     self._device_index, name)
+            cap = _try_open(self._device_index, backend, name)
+            if cap is not None:
+                return cap
+
+        # --- Pass 2: MSMF may use different device indices than DirectShow.
+        #     Wait for any leftover handles to release, then scan all indices
+        #     with MSMF first (preferred), then DirectShow. ---
+        log.info("Pass 1 failed — retrying with index scan after delay")
+        time.sleep(1.5)
+
+        for backend, name in [(cv2.CAP_MSMF, "MSMF"), (cv2.CAP_DSHOW, "DirectShow")]:
+            for idx in range(10):
+                if idx == self._device_index:
+                    continue  # already tried
+                log.info("Retry: trying index %d with %s", idx, name)
+                cap = _try_open(idx, backend, name)
+                if cap is not None:
+                    log.info("Camera found at alternate index %d (%s) "
+                             "instead of requested %d",
+                             idx, name, self._device_index)
+                    return cap
+
+        # --- Pass 3: retry original index one more time (lock may have cleared) ---
+        log.info("Index scan failed — final retry on original index after delay")
+        time.sleep(1.5)
+        for backend, name in [(cv2.CAP_MSMF, "MSMF"), (cv2.CAP_DSHOW, "DirectShow")]:
+            log.info("Final retry: device %s with %s", self._device_index, name)
+            cap = _try_open(self._device_index, backend, name)
+            if cap is not None:
+                return cap
 
         log.error("Cannot open camera device %s with any backend",
                   self._device_index)
