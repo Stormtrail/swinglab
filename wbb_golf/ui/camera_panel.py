@@ -57,11 +57,15 @@ class CameraPanel(QWidget):
         self._placeholder = QWidget()
         ph_layout = QVBoxLayout(self._placeholder)
         ph_layout.setAlignment(Qt.AlignCenter)
+        self._placeholder_label = QLabel("No cameras connected")
+        ph_layout.addWidget(self._placeholder_label, alignment=Qt.AlignCenter)
+        self._camera_area_layout.addWidget(self._placeholder)
+
+        # Always-visible "+ Add Camera" button at the bottom
         self._add_btn = QPushButton("+ Add Camera")
         self._add_btn.setCursor(Qt.PointingHandCursor)
         self._add_btn.clicked.connect(self.camera_add_requested)
-        ph_layout.addWidget(self._add_btn, alignment=Qt.AlignCenter)
-        self._camera_area_layout.addWidget(self._placeholder)
+        root.addWidget(self._add_btn)
 
         body.addWidget(self._camera_area, stretch=1)
         root.addLayout(body, stretch=1)
@@ -168,6 +172,7 @@ class CameraPanel(QWidget):
             f"QSplitter::handle:hover {{ background: {t['splitter_hover']}; }}"
         )
         self._placeholder.setStyleSheet(f"background: {t['panel_bg']};")
+        self._placeholder_label.setStyleSheet(f"color: {t['text_muted']}; font-size: 12px;")
         self._add_btn.setStyleSheet(
             f"QPushButton {{ background: {t['button_bg']}; color: {t['text']}; border: none;"
             f" padding: 8px 20px; border-radius: 4px; font-size: 12px; }}"

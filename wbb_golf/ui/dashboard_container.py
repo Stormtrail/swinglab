@@ -19,6 +19,7 @@ from .pressure_dist import PressureDistWidget
 from .heat_map import HeatMapWidget
 from .pressure_line import PressureLineWidget
 from .camera_tab import CameraTabWidget
+from .camera_window import CameraWindow
 from .launch_monitor_tab import LaunchMonitorTab
 from .camera_panel import CameraPanel
 from .recording_mode_view import RecordingModeView
@@ -84,6 +85,7 @@ class DashboardContainer(QMainWindow):
     """Dock-based dashboard layout.  Same public API as the old QWidget version."""
 
     camera_add_requested = Signal()
+    camera_window_closed = Signal(str)  # camera_id — emitted when user closes a camera window
     start_recording_requested = Signal()
     stop_recording_requested = Signal()
     exit_setup_requested = Signal()
@@ -119,6 +121,7 @@ class DashboardContainer(QMainWindow):
 
         # Multi-camera tab tracking
         self._camera_tabs: dict[str, CameraTabWidget] = {}
+        self._camera_windows: dict[str, CameraWindow] = {}
 
         # Recording mode state
         self._recording_view: RecordingModeView | None = None
@@ -275,21 +278,22 @@ class DashboardContainer(QMainWindow):
     # --- Multi-camera tab management ---
 
     def add_camera_tab(self, camera_id: str, label: str) -> CameraTabWidget:
-        """Add a new camera tab to the camera panel. Returns the widget."""
-        tab = CameraTabWidget(camera_id=camera_id)
-        self._camera_tabs[camera_id] = tab
-        self._camera_panel.add_camera(camera_id, tab)
-        return tab
+        """Open a camera in its own floating window. Returns the tab widget."""
+        win = CameraWindow(camera_id, label, parent=None)
+        self._camera_windows[camera_id] = win
+        self._camera_tabs[camera_id] = win.tab
+        win.closed.connect(self.camera_window_closed)
+        win.show()
+        return win.tab
 
     def remove_camera_tab(self, camera_id: str) -> None:
-        """Remove a camera tab."""
-        tab = self._camera_tabs.pop(camera_id, None)
-        if tab is None:
-            return
-        # Remove frame buffer
+        """Remove a camera tab and close its window."""
+        self._camera_tabs.pop(camera_id, None)
         self._frame_buffers.pop(camera_id, None)
-        self._camera_panel.remove_camera(camera_id)
-        tab.deleteLater()
+        win = self._camera_windows.pop(camera_id, None)
+        if win is not None:
+            win.close()
+            win.deleteLater()
 
     def get_camera_tab(self, camera_id: str) -> CameraTabWidget | None:
         return self._camera_tabs.get(camera_id)

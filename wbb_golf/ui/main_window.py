@@ -171,6 +171,7 @@ class MainWindow(QMainWindow):
 
         # "+" button in center panel → add another camera
         self._viz_tabs.camera_add_requested.connect(self._on_add_camera)
+        self._viz_tabs.camera_window_closed.connect(self._on_camera_remove)
 
         # --- Signals ---
         self._controls.record_clicked.connect(self._on_record)
