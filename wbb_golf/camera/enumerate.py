@@ -41,30 +41,38 @@ def _grab_thumbnail(cv2, cap) -> bytes | None:
     return None
 
 
-def enumerate_cameras(max_index: int = 10) -> list[CameraInfo]:
+def enumerate_cameras(max_index: int = 10,
+                      exclude_indices: set[int] | None = None) -> list[CameraInfo]:
     """Probe camera device indices and return available cameras.
 
-    On Windows, enumerates with MSMF first (preferred capture backend),
-    then adds DirectShow-only cameras.  This ensures the indices shown
-    to the user match the backend that will actually be used for capture.
+    Parameters
+    ----------
+    exclude_indices:
+        Device indices to skip entirely (e.g. cameras already in use).
+        On Windows, opening an already-active camera steals the device
+        handle and kills the active capture, so this is critical.
     """
     try:
         import cv2
     except ImportError:
         return []
 
+    skip = exclude_indices or set()
+
     if sys.platform == "win32":
-        return _enumerate_windows(cv2, max_index)
+        return _enumerate_windows(cv2, max_index, skip)
 
     # Linux: use sysfs to find primary capture nodes only
     if sys.platform == "linux":
-        return _enumerate_linux(cv2, max_index)
+        return _enumerate_linux(cv2, max_index, skip)
 
     # Other platforms: default backend, probe all indices
     cameras: list[CameraInfo] = []
     log.info("Enumerating cameras (max_index=%d, backend=default)", max_index)
 
     for idx in range(max_index):
+        if idx in skip:
+            continue
         cap = cv2.VideoCapture(idx, cv2.CAP_ANY)
         if cap.isOpened():
             w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -125,13 +133,16 @@ def _get_v4l2_capture_indices(max_index: int) -> list[tuple[int, str]]:
     return result
 
 
-def _enumerate_linux(cv2, max_index: int) -> list[CameraInfo]:
+def _enumerate_linux(cv2, max_index: int, skip: set[int]) -> list[CameraInfo]:
     """Enumerate cameras on Linux using sysfs to skip metadata nodes."""
     cameras: list[CameraInfo] = []
     capture_nodes = _get_v4l2_capture_indices(max_index)
     log.info("Enumerating Linux cameras via sysfs: %d primary node(s)", len(capture_nodes))
 
     for idx, dev_name in capture_nodes:
+        if idx in skip:
+            log.info("  Skipping camera %d (already in use)", idx)
+            continue
         cap = cv2.VideoCapture(idx, cv2.CAP_ANY)
         if cap.isOpened():
             w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -149,14 +160,17 @@ def _enumerate_linux(cv2, max_index: int) -> list[CameraInfo]:
     return cameras
 
 
-def _enumerate_windows(cv2, max_index: int) -> list[CameraInfo]:
+def _enumerate_windows(cv2, max_index: int, skip: set[int]) -> list[CameraInfo]:
     """Enumerate cameras on Windows with MSMF first, then DirectShow."""
     cameras: list[CameraInfo] = []
     msmf_indices: set[int] = set()
 
     # --- MSMF pass (preferred capture backend) ---
-    log.info("Enumerating cameras with MSMF (max_index=%d)", max_index)
+    log.info("Enumerating cameras with MSMF (max_index=%d, skip=%s)", max_index, skip)
     for idx in range(max_index):
+        if idx in skip:
+            log.info("  Skipping camera %d (already in use)", idx)
+            continue
         cap = cv2.VideoCapture(idx, cv2.CAP_MSMF)
         if cap.isOpened():
             w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
@@ -176,6 +190,8 @@ def _enumerate_windows(cv2, max_index: int) -> list[CameraInfo]:
     # --- DirectShow pass (for cameras MSMF can't open) ---
     log.info("Checking DirectShow for additional cameras")
     for idx in range(max_index):
+        if idx in skip:
+            continue
         cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
         if cap.isOpened():
             if idx not in msmf_indices:

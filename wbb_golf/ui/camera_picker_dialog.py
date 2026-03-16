@@ -104,7 +104,7 @@ class CameraPickerDialog(QDialog):
         QApplication.processEvents()
 
         from ..camera.enumerate import enumerate_cameras
-        cameras = enumerate_cameras()
+        cameras = enumerate_cameras(exclude_indices=self._exclude)
 
         self._list.clear()
         if not cameras:
@@ -112,8 +112,6 @@ class CameraPickerDialog(QDialog):
             return
 
         for cam in cameras:
-            if cam.index in self._exclude:
-                continue
             res_info = f"  ({cam.width}x{cam.height})" if cam.width else ""
             item = QListWidgetItem(f"{cam.name}{res_info}")
             item.setData(Qt.UserRole, cam.index)
