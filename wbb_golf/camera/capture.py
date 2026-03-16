@@ -111,6 +111,9 @@ class CameraCaptureThread(QThread):
             return cap
 
         # Windows: try backends in order, validate frames
+        # Cameras often need several warm-up frames before delivering
+        # real data, so we read up to _WARMUP_FRAMES before giving up.
+        _WARMUP_FRAMES = 15
         backends = [
             (cv2.CAP_MSMF, "MSMF"),
             (cv2.CAP_DSHOW, "DirectShow"),
@@ -124,27 +127,30 @@ class CameraCaptureThread(QThread):
                          self._device_index, name)
                 continue
 
-            # Read a test frame to verify data is valid
-            ok, test_frame = cap.read()
-            if not ok or test_frame is None:
-                log.info("Camera %s: %s backend opened but read failed",
-                         self._device_index, name)
-                cap.release()
-                continue
+            # Read warm-up frames until we get valid data
+            valid = False
+            for i in range(_WARMUP_FRAMES):
+                ok, test_frame = cap.read()
+                if not ok or test_frame is None:
+                    continue
+                if test_frame.mean() >= 1.0:
+                    log.info(
+                        "Camera %s: using %s backend "
+                        "(valid frame after %d reads, mean=%.1f)",
+                        self._device_index, name, i + 1, test_frame.mean(),
+                    )
+                    valid = True
+                    break
 
-            # Check if the frame has actual content (not all black/corrupt)
-            if test_frame.mean() < 1.0:
-                log.info(
-                    "Camera %s: %s backend returned blank frame (mean=%.2f), "
-                    "trying next backend",
-                    self._device_index, name, test_frame.mean(),
-                )
-                cap.release()
-                continue
+            if valid:
+                return cap
 
-            log.info("Camera %s: using %s backend (test frame valid, mean=%.1f)",
-                     self._device_index, name, test_frame.mean())
-            return cap
+            log.info(
+                "Camera %s: %s backend returned %d blank frames, "
+                "trying next backend",
+                self._device_index, name, _WARMUP_FRAMES,
+            )
+            cap.release()
 
         log.error("Cannot open camera device %s with any backend",
                   self._device_index)
