@@ -115,6 +115,7 @@ class CameraPickerDialog(QDialog):
             res_info = f"  ({cam.width}x{cam.height})" if cam.width else ""
             item = QListWidgetItem(f"{cam.name}{res_info}")
             item.setData(Qt.UserRole, cam.index)
+            item.setData(Qt.UserRole + 1, cam.backend)
             self._list.addItem(item)
 
         count = self._list.count()
@@ -129,11 +130,12 @@ class CameraPickerDialog(QDialog):
     def _on_double_click(self, item: QListWidgetItem) -> None:
         self.accept()
 
-    def selected_camera(self) -> tuple[int, str] | None:
-        """Return (device_index, label) of the selected camera, or None."""
+    def selected_camera(self) -> tuple[int, str, int | None] | None:
+        """Return (device_index, label, backend) of the selected camera, or None."""
         item = self._list.currentItem()
         if item is None:
             return None
         index = item.data(Qt.UserRole)
         name = item.text()
-        return (index, name)
+        backend = item.data(Qt.UserRole + 1)
+        return (index, name, backend)

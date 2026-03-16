@@ -23,6 +23,7 @@ class CameraSlot:
     pose_enabled: bool = True
     width: int | None = None
     height: int | None = None
+    backend: int | None = None  # cv2 backend constant
 
 
 class CameraManager(QObject):
@@ -42,7 +43,8 @@ class CameraManager(QObject):
 
     def add_camera(self, device_index: int, label: str,
                    pose_enabled: bool = True, width: int | None = None,
-                   height: int | None = None, fps: float = 30.0) -> str:
+                   height: int | None = None, fps: float = 30.0,
+                   backend: int | None = None) -> str:
         """Add and start a camera. Returns the camera_id."""
         camera_id = f"cam_{next(self._id_counter)}"
 
@@ -53,6 +55,7 @@ class CameraManager(QObject):
             pose_enabled=pose_enabled,
             width=width,
             height=height,
+            backend=backend,
         )
 
         slot = CameraSlot(
@@ -64,6 +67,7 @@ class CameraManager(QObject):
             pose_enabled=pose_enabled,
             width=width,
             height=height,
+            backend=backend,
         )
         self._slots[camera_id] = slot
 
@@ -135,6 +139,7 @@ class CameraManager(QObject):
             pose_enabled=slot.pose_enabled,
             width=width,
             height=height,
+            backend=slot.backend,
         )
         thread.frame_ready.connect(
             lambda pf, cid=camera_id: self._on_frame(cid, pf)

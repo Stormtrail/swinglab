@@ -662,8 +662,8 @@ class MainWindow(QMainWindow):
 
     # ---- Camera lifecycle (multi-camera) ----
 
-    def _pick_camera(self, exclude_indices: set[int] | None = None) -> tuple[int, str] | None:
-        """Show camera picker dialog and return (device_index, label) or None."""
+    def _pick_camera(self, exclude_indices: set[int] | None = None) -> tuple[int, str, int | None] | None:
+        """Show camera picker dialog and return (device_index, label, backend) or None."""
         from .camera_picker_dialog import CameraPickerDialog
         dlg = CameraPickerDialog(self, exclude_indices=exclude_indices)
         if dlg.exec() == QDialog.Accepted:
@@ -690,14 +690,14 @@ class MainWindow(QMainWindow):
             self._camera_active = False
             return
 
-        device, label = result
+        device, label, backend = result
 
         if self._camera_mgr is None:
             self._camera_mgr = CameraManager()
             self._camera_mgr.frame_ready.connect(self._on_camera_frame_multi)
             self._camera_mgr.camera_error.connect(self._on_camera_error_multi)
 
-        cam_id = self._camera_mgr.add_camera(device, label)
+        cam_id = self._camera_mgr.add_camera(device, label, backend=backend)
         tab = self._viz_tabs.add_camera_tab(cam_id, label)
         tab.remove_requested.connect(self._on_camera_remove)
         tab.pose_toggle_requested.connect(self._on_camera_pose_toggle)
@@ -724,14 +724,14 @@ class MainWindow(QMainWindow):
         if result is None:
             return
 
-        device, label = result
+        device, label, backend = result
 
         if self._camera_mgr is None:
             self._camera_mgr = CameraManager()
             self._camera_mgr.frame_ready.connect(self._on_camera_frame_multi)
             self._camera_mgr.camera_error.connect(self._on_camera_error_multi)
 
-        cam_id = self._camera_mgr.add_camera(device, label)
+        cam_id = self._camera_mgr.add_camera(device, label, backend=backend)
         tab = self._viz_tabs.add_camera_tab(cam_id, label)
         tab.remove_requested.connect(self._on_camera_remove)
         tab.pose_toggle_requested.connect(self._on_camera_pose_toggle)

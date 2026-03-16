@@ -16,44 +16,34 @@ class CameraInfo:
     name: str
     width: int = 0
     height: int = 0
+    backend: int | None = None  # cv2 backend constant (CAP_MSMF, CAP_DSHOW, etc.)
 
 
 def enumerate_cameras(max_index: int = 10) -> list[CameraInfo]:
     """Probe camera device indices and return available cameras.
 
-    On Windows, also tries to get the camera name via DirectShow.
-    Falls back to generic names if the backend doesn't provide names.
+    On Windows, enumerates with MSMF first (preferred capture backend),
+    then adds DirectShow-only cameras.  This ensures the indices shown
+    to the user match the backend that will actually be used for capture.
     """
     try:
         import cv2
     except ImportError:
         return []
 
-    cameras: list[CameraInfo] = []
+    if sys.platform == "win32":
+        return _enumerate_windows(cv2, max_index)
 
-    # On Windows, use DirectShow backend for better device names
-    backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
-    log.info("Enumerating cameras (max_index=%d, backend=%s)",
-             max_index, "DirectShow" if sys.platform == "win32" else "default")
+    # Non-Windows: default backend
+    cameras: list[CameraInfo] = []
+    log.info("Enumerating cameras (max_index=%d, backend=default)", max_index)
 
     for idx in range(max_index):
-        cap = cv2.VideoCapture(idx, backend)
+        cap = cv2.VideoCapture(idx, cv2.CAP_ANY)
         if cap.isOpened():
             w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
             h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-
-            # Try to get backend-reported name
-            name = cap.getBackendName()
             label = f"Camera {idx}"
-            if name and name != "unknown":
-                label = f"Camera {idx} ({name})"
-
-            # On Windows with DirectShow, try reading a friendlier name
-            if sys.platform == "win32":
-                friendly = _get_windows_camera_name(idx)
-                if friendly:
-                    label = f"{friendly} (#{idx})"
-
             log.info("  Found camera %d: %s (%dx%d)", idx, label, w, h)
             cameras.append(CameraInfo(index=idx, name=label, width=w, height=h))
             cap.release()
@@ -64,26 +54,46 @@ def enumerate_cameras(max_index: int = 10) -> list[CameraInfo]:
     return cameras
 
 
-def _get_windows_camera_name(index: int) -> str | None:
-    """Try to get a friendly camera name on Windows via WMI or registry."""
-    try:
-        import subprocess
-        ps_cmd = (
-            "Get-CimInstance Win32_PnPEntity | "
-            "Where-Object { $_.PNPClass -eq 'Camera' -or $_.PNPClass -eq 'Image' } | "
-            "Select-Object -ExpandProperty Name"
-        )
-        kwargs = {"capture_output": True, "text": True, "timeout": 5}
-        if sys.platform == "win32":
-            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-        result = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ps_cmd],
-            **kwargs,
-        )
-        if result.returncode == 0:
-            names = [n.strip() for n in result.stdout.strip().splitlines() if n.strip()]
-            if index < len(names):
-                return names[index]
-    except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
-        pass
-    return None
+def _enumerate_windows(cv2, max_index: int) -> list[CameraInfo]:
+    """Enumerate cameras on Windows with MSMF first, then DirectShow."""
+    cameras: list[CameraInfo] = []
+    msmf_indices: set[int] = set()
+
+    # --- MSMF pass (preferred capture backend) ---
+    log.info("Enumerating cameras with MSMF (max_index=%d)", max_index)
+    for idx in range(max_index):
+        cap = cv2.VideoCapture(idx, cv2.CAP_MSMF)
+        if cap.isOpened():
+            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            label = f"Camera {idx}"
+            log.info("  Found MSMF camera %d: (%dx%d)", idx, w, h)
+            cameras.append(CameraInfo(
+                index=idx, name=label, width=w, height=h,
+                backend=cv2.CAP_MSMF,
+            ))
+            msmf_indices.add(idx)
+            cap.release()
+        else:
+            cap.release()
+
+    # --- DirectShow pass (for cameras MSMF can't open) ---
+    log.info("Checking DirectShow for additional cameras")
+    for idx in range(max_index):
+        cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
+        if cap.isOpened():
+            if idx not in msmf_indices:
+                w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                label = f"Camera {idx} (DirectShow)"
+                log.info("  Found DirectShow-only camera %d: (%dx%d)", idx, w, h)
+                cameras.append(CameraInfo(
+                    index=idx, name=label, width=w, height=h,
+                    backend=cv2.CAP_DSHOW,
+                ))
+            cap.release()
+        else:
+            cap.release()
+
+    log.info("Camera enumeration complete: %d camera(s) found", len(cameras))
+    return cameras
