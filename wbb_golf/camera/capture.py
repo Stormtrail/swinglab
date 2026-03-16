@@ -94,11 +94,13 @@ class CameraCaptureThread(QThread):
         """Try to open the camera, testing multiple backends on Windows.
 
         Returns an opened VideoCapture or None on failure.
-        On Windows, tries the default backend (MSMF) first and validates
-        that it delivers real frames. Falls back to DirectShow if MSMF
-        delivers blank/corrupt data, since some cameras (e.g. Logitech
-        C920) only work with DirectShow while others (e.g. Razer Kiyo)
-        only work with MSMF.
+        On Windows, some cameras only work with MSMF (e.g. Razer Kiyo)
+        while others only work with DirectShow (e.g. Logitech C920).
+        We try both backends with warm-up frames to find the one that
+        delivers valid data.
+
+        Resolution/FPS settings are applied before warm-up, since setting
+        them after can reset the DirectShow filter graph.
         """
         if sys.platform != "win32":
             log.info("Opening camera device %s with default backend",
@@ -108,54 +110,73 @@ class CameraCaptureThread(QThread):
                 self.error.emit(
                     f"Cannot open camera device {self._device_index}")
                 return None
+            self._apply_camera_settings(cap, cv2)
             return cap
 
-        # Windows: try backends in order, validate frames
-        # Cameras often need several warm-up frames before delivering
-        # real data, so we read up to _WARMUP_FRAMES before giving up.
-        _WARMUP_FRAMES = 15
+        # Windows: try backends in order, validate frames.
+        # Cameras need warm-up frames before delivering real data.
+        _WARMUP_FRAMES = 30
         backends = [
             (cv2.CAP_MSMF, "MSMF"),
             (cv2.CAP_DSHOW, "DirectShow"),
         ]
-        for backend, name in backends:
-            log.info("Opening camera device %s with %s backend",
-                     self._device_index, name)
-            cap = cv2.VideoCapture(self._device_index, backend)
-            if not cap.isOpened():
-                log.info("Camera %s: %s backend failed to open",
-                         self._device_index, name)
-                continue
-
-            # Read warm-up frames until we get valid data
-            valid = False
-            for i in range(_WARMUP_FRAMES):
-                ok, test_frame = cap.read()
-                if not ok or test_frame is None:
+        for attempt in range(2):  # retry once (enumeration may hold lock)
+            for backend, name in backends:
+                if attempt > 0:
+                    time.sleep(1.0)
+                    log.info("Retry %d: opening camera device %s with %s",
+                             attempt + 1, self._device_index, name)
+                else:
+                    log.info("Opening camera device %s with %s backend",
+                             self._device_index, name)
+                cap = cv2.VideoCapture(self._device_index, backend)
+                if not cap.isOpened():
+                    log.info("Camera %s: %s backend failed to open",
+                             self._device_index, name)
                     continue
-                if test_frame.mean() >= 1.0:
-                    log.info(
-                        "Camera %s: using %s backend "
-                        "(valid frame after %d reads, mean=%.1f)",
-                        self._device_index, name, i + 1, test_frame.mean(),
-                    )
-                    valid = True
-                    break
 
-            if valid:
-                return cap
+                # Apply resolution/FPS BEFORE warm-up so the filter graph
+                # is fully configured before we start reading frames
+                self._apply_camera_settings(cap, cv2)
 
-            log.info(
-                "Camera %s: %s backend returned %d blank frames, "
-                "trying next backend",
-                self._device_index, name, _WARMUP_FRAMES,
-            )
-            cap.release()
+                # Read warm-up frames until we get valid data
+                valid = False
+                for i in range(_WARMUP_FRAMES):
+                    ok, test_frame = cap.read()
+                    if not ok or test_frame is None:
+                        continue
+                    if test_frame.mean() >= 5.0:
+                        log.info(
+                            "Camera %s: using %s backend "
+                            "(valid frame after %d reads, mean=%.1f)",
+                            self._device_index, name, i + 1,
+                            test_frame.mean(),
+                        )
+                        valid = True
+                        break
+
+                if valid:
+                    return cap
+
+                log.info(
+                    "Camera %s: %s backend returned %d blank frames, "
+                    "trying next backend",
+                    self._device_index, name, _WARMUP_FRAMES,
+                )
+                cap.release()
 
         log.error("Cannot open camera device %s with any backend",
                   self._device_index)
         self.error.emit(f"Cannot open camera device {self._device_index}")
         return None
+
+    def _apply_camera_settings(self, cap, cv2) -> None:
+        """Apply resolution and FPS to an opened capture device."""
+        if self._width is not None:
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
+        if self._height is not None:
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
+        cap.set(cv2.CAP_PROP_FPS, self._target_fps)
 
     def run(self) -> None:
         try:
@@ -179,13 +200,6 @@ class CameraCaptureThread(QThread):
         cap = self._open_camera(cv2)
         if cap is None:
             return
-
-        # Apply requested resolution and fps
-        if self._width is not None:
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, self._width)
-        if self._height is not None:
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self._height)
-        cap.set(cv2.CAP_PROP_FPS, self._target_fps)
 
         # Read back actual values from hardware
         self._actual_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
