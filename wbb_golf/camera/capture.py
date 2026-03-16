@@ -90,6 +90,67 @@ class CameraCaptureThread(QThread):
         """Toggle pose detection on/off (thread-safe via GIL)."""
         self._pose_enabled = enabled
 
+    def _open_camera(self, cv2):
+        """Try to open the camera, testing multiple backends on Windows.
+
+        Returns an opened VideoCapture or None on failure.
+        On Windows, tries the default backend (MSMF) first and validates
+        that it delivers real frames. Falls back to DirectShow if MSMF
+        delivers blank/corrupt data, since some cameras (e.g. Logitech
+        C920) only work with DirectShow while others (e.g. Razer Kiyo)
+        only work with MSMF.
+        """
+        if sys.platform != "win32":
+            log.info("Opening camera device %s with default backend",
+                     self._device_index)
+            cap = cv2.VideoCapture(self._device_index, cv2.CAP_ANY)
+            if not cap.isOpened():
+                self.error.emit(
+                    f"Cannot open camera device {self._device_index}")
+                return None
+            return cap
+
+        # Windows: try backends in order, validate frames
+        backends = [
+            (cv2.CAP_MSMF, "MSMF"),
+            (cv2.CAP_DSHOW, "DirectShow"),
+        ]
+        for backend, name in backends:
+            log.info("Opening camera device %s with %s backend",
+                     self._device_index, name)
+            cap = cv2.VideoCapture(self._device_index, backend)
+            if not cap.isOpened():
+                log.info("Camera %s: %s backend failed to open",
+                         self._device_index, name)
+                continue
+
+            # Read a test frame to verify data is valid
+            ok, test_frame = cap.read()
+            if not ok or test_frame is None:
+                log.info("Camera %s: %s backend opened but read failed",
+                         self._device_index, name)
+                cap.release()
+                continue
+
+            # Check if the frame has actual content (not all black/corrupt)
+            if test_frame.mean() < 1.0:
+                log.info(
+                    "Camera %s: %s backend returned blank frame (mean=%.2f), "
+                    "trying next backend",
+                    self._device_index, name, test_frame.mean(),
+                )
+                cap.release()
+                continue
+
+            log.info("Camera %s: using %s backend (test frame valid, mean=%.1f)",
+                     self._device_index, name, test_frame.mean())
+            return cap
+
+        log.error("Cannot open camera device %s with any backend",
+                  self._device_index)
+        self.error.emit(f"Cannot open camera device {self._device_index}")
+        return None
+
     def run(self) -> None:
         try:
             import cv2
@@ -109,26 +170,9 @@ class CameraCaptureThread(QThread):
             self.error.emit(f"Failed to download pose model: {exc}")
             return
 
-        # Use DirectShow on Windows — MSMF has issues with many USB webcams
-        backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
-        backend_name = "DirectShow" if sys.platform == "win32" else "default"
-        log.info(
-            "Opening camera device %s with %s backend",
-            self._device_index, backend_name,
-        )
-        cap = cv2.VideoCapture(self._device_index, backend)
-        if not cap.isOpened():
-            log.error(
-                "Cannot open camera device %s (backend=%s)",
-                self._device_index, backend_name,
-            )
-            self.error.emit(f"Cannot open camera device {self._device_index}")
+        cap = self._open_camera(cv2)
+        if cap is None:
             return
-
-        # Tell OpenCV to convert frames to BGR regardless of native codec
-        cap.set(cv2.CAP_PROP_CONVERT_RGB, 1)
-        # Try MJPG first (best compatibility), fall back to camera default
-        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
 
         # Apply requested resolution and fps
         if self._width is not None:
