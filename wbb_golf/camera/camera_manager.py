@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import itertools
+import logging
 from dataclasses import dataclass, field
+
+log = logging.getLogger("shanktuary.camera")
 
 from PySide6.QtCore import QObject, Signal
 
@@ -124,13 +127,22 @@ class CameraManager(QObject):
     def update_camera_settings(self, camera_id: str, width: int,
                                height: int, fps: float) -> None:
         """Restart a camera thread with new resolution/fps settings."""
+        import time as _time
+
         slot = self._slots.get(camera_id)
         if slot is None:
             return
 
-        # Stop old thread
+        # Stop old thread and wait for it to fully release the device.
+        # On Windows (MSMF), the OS needs a moment after cap.release()
+        # before the device can be reopened.
         if slot.thread is not None:
             slot.thread.stop()
+            if not slot.thread.wait(5000):
+                log.warning("Camera %s: old thread did not stop within 5 s",
+                            camera_id)
+            # Give the OS time to release the device handle
+            _time.sleep(0.5)
 
         # Create new thread with updated settings
         thread = CameraCaptureThread(

@@ -686,7 +686,14 @@ class MainWindow(QMainWindow):
 
     def _start_camera(self) -> None:
         """Show camera picker, then create CameraManager and add the chosen camera."""
-        result = self._pick_camera()
+        # Collect device indices already in use so enumeration skips them
+        exclude = set()
+        if self._camera_mgr:
+            for slot in self._camera_mgr.slots.values():
+                if slot.device_index is not None:
+                    exclude.add(slot.device_index)
+
+        result = self._pick_camera(exclude_indices=exclude)
         if result is None:
             self._camera_active = False
             return
