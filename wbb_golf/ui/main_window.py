@@ -816,6 +816,10 @@ class MainWindow(QMainWindow):
                 "x_factor": result.x_factor_deg,
                 "spine_angle": result.spine_angle_deg,
                 "com_sway": result.com_sway_mm,
+                "torso_forward_bend": result.torso_forward_bend_deg,
+                "torso_side_bend": result.torso_side_bend_deg,
+                "pelvis_forward_bend": result.pelvis_forward_bend_deg,
+                "pelvis_side_bend": result.pelvis_side_bend_deg,
             }
             # Serialize landmarks for OBS skeleton overlay
             if landmarks is not None:

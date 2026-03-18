@@ -10,62 +10,162 @@
     font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
     color: #fff;
     overflow: hidden;
+    width: 1920px;
+    height: 1080px;
+    position: relative;
   }
 
-  .overlay {
-    position: fixed;
-    bottom: 20px;
-    left: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 320px;
+  /* Edit mode background */
+  body.edit-mode {
+    background: #111;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
   }
 
-  .panel {
+  /* Each metric widget */
+  .widget {
+    position: absolute;
     background: rgba(10, 10, 15, 0.85);
     border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 10px;
-    padding: 12px 16px;
+    border-radius: 8px;
+    padding: 8px 12px;
     backdrop-filter: blur(10px);
+    min-width: 180px;
+    user-select: none;
   }
 
-  .panel-title {
-    font-size: 11px;
+  .widget.visual-widget {
+    min-width: 0;
+    padding: 6px;
+  }
+
+  /* Edit mode widget styling */
+  body.edit-mode .widget {
+    border: 1px dashed rgba(100, 150, 255, 0.5);
+    cursor: grab;
+  }
+  body.edit-mode .widget:hover {
+    border-color: rgba(100, 150, 255, 0.8);
+    box-shadow: 0 0 12px rgba(100, 150, 255, 0.2);
+  }
+  body.edit-mode .widget.dragging {
+    cursor: grabbing;
+    opacity: 0.85;
+    box-shadow: 0 0 20px rgba(100, 150, 255, 0.4);
+    z-index: 1000;
+  }
+
+  /* Edit mode label on each widget */
+  .edit-label {
+    display: none;
+    font-size: 9px;
+    color: rgba(100, 150, 255, 0.7);
     text-transform: uppercase;
-    letter-spacing: 1.5px;
-    color: rgba(255, 255, 255, 0.45);
-    margin-bottom: 8px;
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+    pointer-events: none;
+  }
+  body.edit-mode .edit-label { display: block; }
+
+  /* Edit toolbar */
+  .edit-toolbar {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 40px;
+    background: rgba(20, 20, 30, 0.95);
+    border-bottom: 1px solid rgba(100, 150, 255, 0.3);
+    z-index: 9999;
+    align-items: center;
+    padding: 0 16px;
+    gap: 12px;
+  }
+  body.edit-mode .edit-toolbar { display: flex; }
+
+  .edit-toolbar span {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  .edit-toolbar button {
+    padding: 4px 14px;
+    border: none;
+    border-radius: 4px;
+    font-size: 12px;
+    cursor: pointer;
     font-weight: 600;
   }
+  .edit-toolbar .btn-done {
+    background: #2266cc;
+    color: #fff;
+  }
+  .edit-toolbar .btn-done:hover { background: #3377dd; }
+  .edit-toolbar .btn-reset {
+    background: rgba(255,255,255,0.1);
+    color: rgba(255,255,255,0.7);
+  }
+  .edit-toolbar .btn-reset:hover { background: rgba(255,255,255,0.2); }
 
+  /* Edit mode toggle button (bottom-right, always visible in browser) */
+  .edit-toggle {
+    position: fixed;
+    bottom: 10px;
+    right: 10px;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(10, 10, 15, 0.7);
+    color: rgba(255,255,255,0.5);
+    font-size: 16px;
+    cursor: pointer;
+    z-index: 9998;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(10px);
+  }
+  .edit-toggle:hover {
+    background: rgba(30, 30, 50, 0.9);
+    color: #fff;
+    border-color: rgba(100,150,255,0.5);
+  }
+  body.edit-mode .edit-toggle { display: none; }
+
+  /* Metric row inside widget */
   .metric-row {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    padding: 2px 0;
+    gap: 12px;
   }
 
   .metric-label {
     font-size: 13px;
     color: rgba(255, 255, 255, 0.6);
     font-weight: 400;
+    white-space: nowrap;
   }
 
   .metric-value {
     font-size: 18px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
-    min-width: 80px;
     text-align: right;
     transition: color 0.3s;
+    white-space: nowrap;
   }
 
+  .nova-value { color: #66aaff; }
+  .club-value { color: #ff6666; }
+
+  /* Balance bar */
   .balance-bar {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-top: 4px;
   }
 
   .balance-track {
@@ -75,6 +175,7 @@
     border-radius: 3px;
     position: relative;
     overflow: hidden;
+    min-width: 120px;
   }
 
   .balance-fill-left {
@@ -101,10 +202,10 @@
     min-width: 36px;
     font-variant-numeric: tabular-nums;
   }
-
   .balance-label.left { color: #4a9eff; text-align: right; }
   .balance-label.right { color: #ff6b6b; text-align: left; }
 
+  /* Phase badge */
   .phase-badge {
     display: inline-block;
     padding: 3px 10px;
@@ -123,14 +224,14 @@
   .phase-follow     { background: #3a1a5c; color: #a78bfa; }
   .phase-idle       { background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.4); }
 
+  /* CoP dot */
   .cop-dot-container {
-    width: 100%;
+    width: 200px;
     height: 120px;
     position: relative;
     background: rgba(255, 255, 255, 0.03);
     border-radius: 6px;
     border: 1px solid rgba(255, 255, 255, 0.06);
-    margin-top: 6px;
   }
 
   .cop-dot {
@@ -161,27 +262,14 @@
   .cop-label.left-label { left: 4px; top: 50%; transform: translateY(-50%); }
   .cop-label.right-label { right: 4px; top: 50%; transform: translateY(-50%); }
 
-  .nova-panel .metric-value { color: #66aaff; }
-  .club-panel .metric-value { color: #ff6666; }
-
-  .disconnected {
-    text-align: center;
-    padding: 20px;
-    color: rgba(255, 255, 255, 0.3);
-    font-size: 13px;
-  }
-
-  .hidden { display: none; }
-
   /* Heatmap */
   .heatmap-container {
     display: grid;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: 1fr 1fr;
     gap: 3px;
-    width: 100%;
+    width: 180px;
     height: 80px;
-    margin-top: 6px;
   }
 
   .heatmap-cell {
@@ -207,9 +295,8 @@
 
   /* Trace graphs */
   .trace-container {
-    width: 100%;
+    width: 250px;
     height: 60px;
-    margin-top: 6px;
     position: relative;
     background: rgba(255, 255, 255, 0.03);
     border-radius: 6px;
@@ -232,7 +319,6 @@
   .skeleton-container {
     width: 160px;
     height: 220px;
-    margin-top: 6px;
     position: relative;
     background: rgba(255, 255, 255, 0.03);
     border-radius: 6px;
@@ -243,216 +329,431 @@
     width: 100%;
     height: 100%;
   }
+
+  .disconnected {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: rgba(255, 255, 255, 0.3);
+    font-size: 13px;
+  }
+
+  .hidden { display: none !important; }
 </style>
 </head>
 <body>
 
-<div class="overlay" id="overlay">
-  <div class="disconnected" id="disconnected">
-    Waiting for Shanktuary...
+<div class="disconnected" id="disconnected">Waiting for Shanktuary...</div>
+
+<!-- Edit mode toolbar -->
+<div class="edit-toolbar">
+  <span>Edit Layout — drag widgets to reposition</span>
+  <div style="flex:1"></div>
+  <button class="btn-reset" onclick="resetPositions()">Reset</button>
+  <button class="btn-done" onclick="toggleEditMode()">Done</button>
+</div>
+
+<!-- Edit mode toggle button -->
+<button class="edit-toggle" onclick="toggleEditMode()" title="Edit layout (E)">&#9998;</button>
+
+<!-- Force Plate widgets -->
+<div class="widget" data-metric="phase" id="w-phase">
+  <div class="edit-label">Phase</div>
+  <div class="metric-row">
+    <span class="metric-label">Phase</span>
+    <span class="phase-badge phase-idle" id="phase">--</span>
   </div>
+</div>
 
-  <!-- Force Plate Panel -->
-  <div class="panel hidden" id="plate-panel">
-    <div class="panel-title">Force Plate</div>
-
-    <div class="metric-row" data-metric="phase">
-      <span class="metric-label">Phase</span>
-      <span class="phase-badge phase-idle" id="phase">--</span>
-    </div>
-
-    <div class="metric-row" data-metric="total_kg">
-      <span class="metric-label">Weight</span>
-      <span class="metric-value" id="total_kg">--</span>
-    </div>
-
-    <div data-metric="balance">
-      <div class="balance-bar">
-        <span class="balance-label left" id="bal-left">--</span>
-        <div class="balance-track">
-          <div class="balance-fill-left" id="bal-fill-left" style="width:0"></div>
-          <div class="balance-fill-right" id="bal-fill-right" style="width:0"></div>
-        </div>
-        <span class="balance-label right" id="bal-right">--</span>
-      </div>
-    </div>
-
-    <div data-metric="cop_viz">
-      <div class="cop-dot-container">
-        <div class="cop-crosshair-h"></div>
-        <div class="cop-crosshair-v"></div>
-        <div class="cop-label top">Front</div>
-        <div class="cop-label bottom">Back</div>
-        <div class="cop-label left-label">L</div>
-        <div class="cop-label right-label">R</div>
-        <div class="cop-dot" id="cop-dot"></div>
-      </div>
-    </div>
-
-    <div data-metric="heatmap">
-      <div class="heatmap-container">
-        <div class="heatmap-cell" id="hm-tl">--</div>
-        <div class="heatmap-cell" id="hm-tr">--</div>
-        <div class="heatmap-cell" id="hm-bl">--</div>
-        <div class="heatmap-cell" id="hm-br">--</div>
-      </div>
-      <div class="heatmap-labels">
-        <span>Left</span>
-        <span>Front / Back</span>
-        <span>Right</span>
-      </div>
-    </div>
-
-    <div data-metric="force_trace">
-      <div class="trace-container">
-        <span class="trace-label">Force (kg)</span>
-        <canvas id="force-trace-canvas"></canvas>
-      </div>
-    </div>
-
-    <div data-metric="balance_trace">
-      <div class="trace-container">
-        <span class="trace-label">L/R Balance</span>
-        <canvas id="balance-trace-canvas"></canvas>
-      </div>
-    </div>
-
-    <div data-metric="skeleton">
-      <div class="skeleton-container">
-        <canvas id="skeleton-canvas"></canvas>
-      </div>
-    </div>
-
-    <div class="metric-row" data-metric="cop_speed">
-      <span class="metric-label">CoP Speed</span>
-      <span class="metric-value" id="cop_speed">--</span>
-    </div>
-
-    <div class="metric-row" data-metric="torque_nm">
-      <span class="metric-label">Torque</span>
-      <span class="metric-value" id="torque_nm">--</span>
-    </div>
-
-    <div class="metric-row" data-metric="compression">
-      <span class="metric-label">Compress.</span>
-      <span class="metric-value" id="compression">--</span>
-    </div>
-
-    <div class="metric-row" data-metric="force_bw">
-      <span class="metric-label">Force (BW)</span>
-      <span class="metric-value" id="force_bw">--</span>
-    </div>
-
-    <div class="metric-row" data-metric="left_kg">
-      <span class="metric-label">Left</span>
-      <span class="metric-value" id="left_kg">--</span>
-    </div>
-
-    <div class="metric-row" data-metric="right_kg">
-      <span class="metric-label">Right</span>
-      <span class="metric-value" id="right_kg">--</span>
-    </div>
-
-    <div class="metric-row" data-metric="rms_sway">
-      <span class="metric-label">RMS Sway</span>
-      <span class="metric-value" id="rms_sway">--</span>
-    </div>
-
-    <div class="metric-row" data-metric="cop_path_length">
-      <span class="metric-label">Path Length</span>
-      <span class="metric-value" id="cop_path_length">--</span>
-    </div>
-
-    <div class="metric-row" data-metric="stance_width">
-      <span class="metric-label">Stance</span>
-      <span class="metric-value" id="stance_width">--</span>
-    </div>
-
-    <div class="metric-row" data-metric="bodyweight_kg">
-      <span class="metric-label">Body Wt</span>
-      <span class="metric-value" id="bodyweight_kg">--</span>
-    </div>
+<div class="widget" data-metric="total_kg" id="w-total_kg">
+  <div class="edit-label">Weight</div>
+  <div class="metric-row">
+    <span class="metric-label">Weight</span>
+    <span class="metric-value" id="total_kg">--</span>
   </div>
+</div>
 
-  <!-- Nova Ball Panel -->
-  <div class="panel nova-panel hidden" id="nova-ball-panel">
-    <div class="panel-title">Ball Data</div>
-    <div class="metric-row" data-metric="ball_speed">
-      <span class="metric-label">Ball Speed</span>
-      <span class="metric-value" id="ball_speed">--</span>
+<div class="widget" data-metric="balance" id="w-balance">
+  <div class="edit-label">Balance Bar</div>
+  <div class="balance-bar">
+    <span class="balance-label left" id="bal-left">--</span>
+    <div class="balance-track">
+      <div class="balance-fill-left" id="bal-fill-left" style="width:0"></div>
+      <div class="balance-fill-right" id="bal-fill-right" style="width:0"></div>
     </div>
-    <div class="metric-row" data-metric="ball_spin">
-      <span class="metric-label">Spin</span>
-      <span class="metric-value" id="ball_spin">--</span>
-    </div>
-    <div class="metric-row" data-metric="ball_vla">
-      <span class="metric-label">Launch</span>
-      <span class="metric-value" id="ball_vla">--</span>
-    </div>
-    <div class="metric-row" data-metric="ball_hla">
-      <span class="metric-label">Horiz. Launch</span>
-      <span class="metric-value" id="ball_hla">--</span>
-    </div>
-    <div class="metric-row" data-metric="ball_side_spin">
-      <span class="metric-label">Side Spin</span>
-      <span class="metric-value" id="ball_side_spin">--</span>
-    </div>
-    <div class="metric-row" data-metric="ball_back_spin">
-      <span class="metric-label">Back Spin</span>
-      <span class="metric-value" id="ball_back_spin">--</span>
-    </div>
+    <span class="balance-label right" id="bal-right">--</span>
   </div>
+</div>
 
-  <!-- Nova Club Panel -->
-  <div class="panel club-panel hidden" id="nova-club-panel">
-    <div class="panel-title">Club Data</div>
-    <div class="metric-row" data-metric="club_speed">
-      <span class="metric-label">Club Speed</span>
-      <span class="metric-value" id="club_speed">--</span>
-    </div>
-    <div class="metric-row" data-metric="club_path">
-      <span class="metric-label">Club Path</span>
-      <span class="metric-value" id="club_path">--</span>
-    </div>
-    <div class="metric-row" data-metric="club_face">
-      <span class="metric-label">Face Angle</span>
-      <span class="metric-value" id="club_face">--</span>
-    </div>
-    <div class="metric-row" data-metric="club_aoa">
-      <span class="metric-label">AoA</span>
-      <span class="metric-value" id="club_aoa">--</span>
-    </div>
-    <div class="metric-row" data-metric="smash_factor">
-      <span class="metric-label">Smash Factor</span>
-      <span class="metric-value" id="smash_factor">--</span>
-    </div>
+<div class="widget visual-widget" data-metric="cop_viz" id="w-cop_viz">
+  <div class="edit-label">CoP Dot</div>
+  <div class="cop-dot-container">
+    <div class="cop-crosshair-h"></div>
+    <div class="cop-crosshair-v"></div>
+    <div class="cop-label top">Front</div>
+    <div class="cop-label bottom">Back</div>
+    <div class="cop-label left-label">L</div>
+    <div class="cop-label right-label">R</div>
+    <div class="cop-dot" id="cop-dot"></div>
+  </div>
+</div>
+
+<div class="widget visual-widget" data-metric="heatmap" id="w-heatmap">
+  <div class="edit-label">Heatmap</div>
+  <div class="heatmap-container">
+    <div class="heatmap-cell" id="hm-tl">--</div>
+    <div class="heatmap-cell" id="hm-tr">--</div>
+    <div class="heatmap-cell" id="hm-bl">--</div>
+    <div class="heatmap-cell" id="hm-br">--</div>
+  </div>
+  <div class="heatmap-labels">
+    <span>Left</span>
+    <span>Front / Back</span>
+    <span>Right</span>
+  </div>
+</div>
+
+<div class="widget visual-widget" data-metric="force_trace" id="w-force_trace">
+  <div class="edit-label">Force Trace</div>
+  <div class="trace-container">
+    <span class="trace-label">Force (kg)</span>
+    <canvas id="force-trace-canvas"></canvas>
+  </div>
+</div>
+
+<div class="widget visual-widget" data-metric="balance_trace" id="w-balance_trace">
+  <div class="edit-label">Balance Trace</div>
+  <div class="trace-container">
+    <span class="trace-label">L/R Balance</span>
+    <canvas id="balance-trace-canvas"></canvas>
+  </div>
+</div>
+
+<div class="widget visual-widget" data-metric="skeleton" id="w-skeleton">
+  <div class="edit-label">Skeleton</div>
+  <div class="skeleton-container">
+    <canvas id="skeleton-canvas"></canvas>
+  </div>
+</div>
+
+<div class="widget" data-metric="cop_speed" id="w-cop_speed">
+  <div class="edit-label">CoP Speed</div>
+  <div class="metric-row">
+    <span class="metric-label">CoP Speed</span>
+    <span class="metric-value" id="cop_speed">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="torque_nm" id="w-torque_nm">
+  <div class="edit-label">Torque</div>
+  <div class="metric-row">
+    <span class="metric-label">Torque</span>
+    <span class="metric-value" id="torque_nm">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="compression" id="w-compression">
+  <div class="edit-label">Compression</div>
+  <div class="metric-row">
+    <span class="metric-label">Compress.</span>
+    <span class="metric-value" id="compression">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="force_bw" id="w-force_bw">
+  <div class="edit-label">Force BW</div>
+  <div class="metric-row">
+    <span class="metric-label">Force (BW)</span>
+    <span class="metric-value" id="force_bw">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="left_kg" id="w-left_kg">
+  <div class="edit-label">Left Weight</div>
+  <div class="metric-row">
+    <span class="metric-label">Left</span>
+    <span class="metric-value" id="left_kg">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="right_kg" id="w-right_kg">
+  <div class="edit-label">Right Weight</div>
+  <div class="metric-row">
+    <span class="metric-label">Right</span>
+    <span class="metric-value" id="right_kg">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="rms_sway" id="w-rms_sway">
+  <div class="edit-label">RMS Sway</div>
+  <div class="metric-row">
+    <span class="metric-label">RMS Sway</span>
+    <span class="metric-value" id="rms_sway">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="cop_path_length" id="w-cop_path_length">
+  <div class="edit-label">Path Length</div>
+  <div class="metric-row">
+    <span class="metric-label">Path Length</span>
+    <span class="metric-value" id="cop_path_length">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="stance_width" id="w-stance_width">
+  <div class="edit-label">Stance Width</div>
+  <div class="metric-row">
+    <span class="metric-label">Stance</span>
+    <span class="metric-value" id="stance_width">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="bodyweight_kg" id="w-bodyweight_kg">
+  <div class="edit-label">Body Weight</div>
+  <div class="metric-row">
+    <span class="metric-label">Body Wt</span>
+    <span class="metric-value" id="bodyweight_kg">--</span>
+  </div>
+</div>
+
+<!-- Nova Ball widgets -->
+<div class="widget" data-metric="ball_speed" id="w-ball_speed">
+  <div class="edit-label">Ball Speed</div>
+  <div class="metric-row">
+    <span class="metric-label">Ball Speed</span>
+    <span class="metric-value nova-value" id="ball_speed">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="ball_spin" id="w-ball_spin">
+  <div class="edit-label">Spin</div>
+  <div class="metric-row">
+    <span class="metric-label">Spin</span>
+    <span class="metric-value nova-value" id="ball_spin">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="ball_vla" id="w-ball_vla">
+  <div class="edit-label">Launch Angle</div>
+  <div class="metric-row">
+    <span class="metric-label">Launch</span>
+    <span class="metric-value nova-value" id="ball_vla">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="ball_hla" id="w-ball_hla">
+  <div class="edit-label">Horiz. Launch</div>
+  <div class="metric-row">
+    <span class="metric-label">Horiz. Launch</span>
+    <span class="metric-value nova-value" id="ball_hla">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="ball_side_spin" id="w-ball_side_spin">
+  <div class="edit-label">Side Spin</div>
+  <div class="metric-row">
+    <span class="metric-label">Side Spin</span>
+    <span class="metric-value nova-value" id="ball_side_spin">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="ball_back_spin" id="w-ball_back_spin">
+  <div class="edit-label">Back Spin</div>
+  <div class="metric-row">
+    <span class="metric-label">Back Spin</span>
+    <span class="metric-value nova-value" id="ball_back_spin">--</span>
+  </div>
+</div>
+
+<!-- Nova Club widgets -->
+<div class="widget" data-metric="club_speed" id="w-club_speed">
+  <div class="edit-label">Club Speed</div>
+  <div class="metric-row">
+    <span class="metric-label">Club Speed</span>
+    <span class="metric-value club-value" id="club_speed">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="club_path" id="w-club_path">
+  <div class="edit-label">Club Path</div>
+  <div class="metric-row">
+    <span class="metric-label">Club Path</span>
+    <span class="metric-value club-value" id="club_path">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="club_face" id="w-club_face">
+  <div class="edit-label">Face Angle</div>
+  <div class="metric-row">
+    <span class="metric-label">Face Angle</span>
+    <span class="metric-value club-value" id="club_face">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="club_aoa" id="w-club_aoa">
+  <div class="edit-label">Angle of Attack</div>
+  <div class="metric-row">
+    <span class="metric-label">AoA</span>
+    <span class="metric-value club-value" id="club_aoa">--</span>
+  </div>
+</div>
+
+<div class="widget" data-metric="smash_factor" id="w-smash_factor">
+  <div class="edit-label">Smash Factor</div>
+  <div class="metric-row">
+    <span class="metric-label">Smash Factor</span>
+    <span class="metric-value club-value" id="smash_factor">--</span>
   </div>
 </div>
 
 <script>
 const WS_URL = `ws://${location.host}`;
-const TRACE_LENGTH = 100;  // number of data points in trace graphs
+const TRACE_LENGTH = 100;
 
-// MediaPipe pose connections (same as _CONNECTIONS in camera_tab.py)
 const SKELETON_CONNECTIONS = [
-  [11, 12],         // shoulders
-  [11, 13], [13, 15], // left arm
-  [12, 14], [14, 16], // right arm
-  [11, 23],         // left torso
-  [12, 24],         // right torso
-  [23, 24],         // hips
-  [23, 25], [25, 27], // left leg
-  [24, 26], [26, 28], // right leg
-  [27, 31],         // left foot
-  [28, 32],         // right foot
+  [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+  [11, 23], [12, 24], [23, 24],
+  [23, 25], [25, 27], [24, 26], [26, 28],
+  [27, 31], [28, 32],
 ];
 
+// Default positions: stacked in left column
+const DEFAULT_POSITIONS = {
+  phase: {x: 20, y: 20},
+  total_kg: {x: 20, y: 62},
+  balance: {x: 20, y: 104},
+  cop_viz: {x: 20, y: 150},
+  heatmap: {x: 20, y: 290},
+  force_trace: {x: 20, y: 410},
+  balance_trace: {x: 20, y: 490},
+  skeleton: {x: 20, y: 570},
+  cop_speed: {x: 20, y: 810},
+  torque_nm: {x: 20, y: 852},
+  compression: {x: 20, y: 894},
+  force_bw: {x: 20, y: 936},
+  left_kg: {x: 20, y: 978},
+  right_kg: {x: 20, y: 1020},
+  rms_sway: {x: 220, y: 810},
+  cop_path_length: {x: 220, y: 852},
+  stance_width: {x: 220, y: 894},
+  bodyweight_kg: {x: 220, y: 936},
+  ball_speed: {x: 1700, y: 20},
+  ball_spin: {x: 1700, y: 62},
+  ball_vla: {x: 1700, y: 104},
+  ball_hla: {x: 1700, y: 146},
+  ball_side_spin: {x: 1700, y: 188},
+  ball_back_spin: {x: 1700, y: 230},
+  club_speed: {x: 1700, y: 300},
+  club_path: {x: 1700, y: 342},
+  club_face: {x: 1700, y: 384},
+  club_aoa: {x: 1700, y: 426},
+  smash_factor: {x: 1700, y: 468},
+};
+
+let editMode = false;
 let ws = null;
 let reconnectTimer = null;
-
-// Trace history buffers
 const forceHistory = [];
 const balanceHistory = [];
+
+// --- Position management ---
+
+function getCurrentPositions() {
+  const pos = {};
+  document.querySelectorAll('.widget[data-metric]').forEach(el => {
+    const key = el.getAttribute('data-metric');
+    pos[key] = { x: parseInt(el.style.left) || 0, y: parseInt(el.style.top) || 0 };
+  });
+  return pos;
+}
+
+function applyPositions(positions) {
+  document.querySelectorAll('.widget[data-metric]').forEach(el => {
+    const key = el.getAttribute('data-metric');
+    const p = positions[key] || DEFAULT_POSITIONS[key] || {x: 20, y: 20};
+    el.style.left = p.x + 'px';
+    el.style.top = p.y + 'px';
+  });
+}
+
+function resetPositions() {
+  applyPositions(DEFAULT_POSITIONS);
+  // Tell server to clear saved layout
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({ type: 'reset_layout' }));
+  }
+}
+
+// --- Edit mode ---
+
+function toggleEditMode() {
+  editMode = !editMode;
+  document.body.classList.toggle('edit-mode', editMode);
+  if (!editMode) {
+    // Send layout to server — server saves to disk and broadcasts to OBS
+    const positions = getCurrentPositions();
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'save_layout', layout: positions }));
+    }
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'e' || e.key === 'E') {
+    if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA') {
+      toggleEditMode();
+    }
+  }
+});
+
+// --- Drag handling ---
+
+let dragTarget = null;
+let dragOffsetX = 0;
+let dragOffsetY = 0;
+
+document.addEventListener('mousedown', (e) => {
+  if (!editMode) return;
+  const widget = e.target.closest('.widget');
+  if (!widget) return;
+  dragTarget = widget;
+  dragTarget.classList.add('dragging');
+  const rect = widget.getBoundingClientRect();
+  dragOffsetX = e.clientX - rect.left;
+  dragOffsetY = e.clientY - rect.top;
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (!dragTarget) return;
+  const x = e.clientX - dragOffsetX;
+  const y = e.clientY - dragOffsetY;
+  dragTarget.style.left = Math.max(0, x) + 'px';
+  dragTarget.style.top = Math.max(0, y) + 'px';
+});
+
+document.addEventListener('mouseup', () => {
+  if (dragTarget) {
+    dragTarget.classList.remove('dragging');
+    dragTarget = null;
+  }
+});
+
+// --- Visibility from server config ---
+
+function applyVisibility(visible) {
+  document.querySelectorAll('.widget[data-metric]').forEach(el => {
+    const key = el.getAttribute('data-metric');
+    if (editMode) {
+      el.style.display = '';
+    } else {
+      el.style.display = visible.includes(key) ? '' : 'none';
+    }
+  });
+}
+
+// --- WebSocket ---
 
 function connect() {
   ws = new WebSocket(WS_URL);
@@ -464,7 +765,18 @@ function connect() {
   ws.onmessage = (evt) => {
     try {
       const d = JSON.parse(evt.data);
-      updateOverlay(d);
+      // Layout update from server (another client saved, or initial load)
+      if (d._layout && !editMode) {
+        applyPositions(d._layout);
+      }
+      // Layout reset from server
+      if (d._layout_reset && !editMode) {
+        applyPositions(DEFAULT_POSITIONS);
+      }
+      // Metrics update
+      if (d.total_kg != null || d.ball_speed != null || d.club_speed != null || d._visible) {
+        updateOverlay(d);
+      }
     } catch(e) {}
   };
 
@@ -473,6 +785,8 @@ function connect() {
     reconnectTimer = setTimeout(connect, 2000);
   };
 }
+
+// --- Formatting helpers ---
 
 function fmt(v, decimals) {
   if (v == null) return '--';
@@ -486,30 +800,14 @@ function fmtSigned(v, decimals) {
   return n >= 0 ? '+' + s : s;
 }
 
-function applyVisibility(visible) {
-  document.querySelectorAll('[data-metric]').forEach(el => {
-    const key = el.getAttribute('data-metric');
-    el.style.display = visible.includes(key) ? '' : 'none';
-  });
-}
-
-// Heatmap color: 0 = dark, 1 = bright green/yellow
 function heatColor(fraction) {
   const f = Math.max(0, Math.min(1, fraction));
   if (f < 0.5) {
-    // dark → green
     const t = f / 0.5;
-    const r = Math.round(10 + t * 10);
-    const g = Math.round(30 + t * 170);
-    const b = Math.round(10 + t * 20);
-    return `rgb(${r},${g},${b})`;
+    return `rgb(${Math.round(10+t*10)},${Math.round(30+t*170)},${Math.round(10+t*20)})`;
   } else {
-    // green → yellow → red
     const t = (f - 0.5) / 0.5;
-    const r = Math.round(20 + t * 220);
-    const g = Math.round(200 - t * 100);
-    const b = Math.round(30 - t * 20);
-    return `rgb(${r},${g},${b})`;
+    return `rgb(${Math.round(20+t*220)},${Math.round(200-t*100)},${Math.round(30-t*20)})`;
   }
 }
 
@@ -517,28 +815,21 @@ function drawTrace(canvasId, history, color, minVal, maxVal) {
   const canvas = document.getElementById(canvasId);
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
-  const w = canvas.width = canvas.offsetWidth * 2;  // retina
+  const w = canvas.width = canvas.offsetWidth * 2;
   const h = canvas.height = canvas.offsetHeight * 2;
   ctx.clearRect(0, 0, w, h);
-
   if (history.length < 2) return;
-
   const range = maxVal - minVal || 1;
-
   ctx.beginPath();
   ctx.strokeStyle = color;
   ctx.lineWidth = 2;
   ctx.lineJoin = 'round';
-
   for (let i = 0; i < history.length; i++) {
     const x = (i / (TRACE_LENGTH - 1)) * w;
     const y = h - ((history[i] - minVal) / range) * h;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
   }
   ctx.stroke();
-
-  // Reference line at center for balance trace
   if (canvasId === 'balance-trace-canvas') {
     ctx.beginPath();
     ctx.strokeStyle = 'rgba(255,255,255,0.15)';
@@ -559,61 +850,43 @@ function drawSkeleton(landmarks) {
   const w = canvas.width = canvas.offsetWidth * 2;
   const h = canvas.height = canvas.offsetHeight * 2;
   ctx.clearRect(0, 0, w, h);
-
   if (!landmarks || landmarks.length < 33) return;
-
-  const VIS_THRESHOLD = 0.5;
-
-  // Draw connections (green lines)
+  const VIS = 0.5;
   ctx.strokeStyle = '#00ff80';
   ctx.lineWidth = 2.5;
   ctx.lineCap = 'round';
   for (const [i, j] of SKELETON_CONNECTIONS) {
-    const a = landmarks[i];
-    const b = landmarks[j];
-    if (a[2] > VIS_THRESHOLD && b[2] > VIS_THRESHOLD) {
+    const a = landmarks[i], b = landmarks[j];
+    if (a[2] > VIS && b[2] > VIS) {
       ctx.beginPath();
-      ctx.moveTo(a[0] * w, a[1] * h);
-      ctx.lineTo(b[0] * w, b[1] * h);
+      ctx.moveTo(a[0]*w, a[1]*h);
+      ctx.lineTo(b[0]*w, b[1]*h);
       ctx.stroke();
     }
   }
-
-  // Draw joints (yellow dots)
   ctx.fillStyle = '#ffff00';
   for (const lm of landmarks) {
-    if (lm[2] > VIS_THRESHOLD) {
+    if (lm[2] > VIS) {
       ctx.beginPath();
-      ctx.arc(lm[0] * w, lm[1] * h, 3.5, 0, Math.PI * 2);
+      ctx.arc(lm[0]*w, lm[1]*h, 3.5, 0, Math.PI*2);
       ctx.fill();
     }
   }
 }
 
+// --- Main update ---
+
 function updateOverlay(d) {
-  const platePanel = document.getElementById('plate-panel');
-  const novaPanel = document.getElementById('nova-ball-panel');
-  const clubPanel = document.getElementById('nova-club-panel');
+  if (d._visible) applyVisibility(d._visible);
 
-  // Apply visibility from server config
-  if (d._visible) {
-    applyVisibility(d._visible);
-  }
-
-  // Show force plate panel if we have data
   if (d.total_kg != null) {
-    platePanel.classList.remove('hidden');
-
-    // Weight
     document.getElementById('total_kg').textContent = fmt(d.total_kg, 1) + ' kg';
 
-    // Phase
     const phaseEl = document.getElementById('phase');
     const phase = d.phase || 'idle';
     phaseEl.textContent = phase;
     phaseEl.className = 'phase-badge phase-' + phase.toLowerCase().replace(/[^a-z]/g, '');
 
-    // Balance bar
     const pctL = d.pct_left != null ? d.pct_left : 50;
     const pctR = d.pct_right != null ? d.pct_right : 50;
     document.getElementById('bal-left').textContent = Math.round(pctL) + '%';
@@ -621,7 +894,6 @@ function updateOverlay(d) {
     document.getElementById('bal-fill-left').style.width = (pctL / 2) + '%';
     document.getElementById('bal-fill-right').style.width = (pctR / 2) + '%';
 
-    // CoP dot
     const copX = d.cop_x != null ? d.cop_x : 0;
     const copY = d.cop_y != null ? d.cop_y : 0;
     const dotX = 50 + (copX / 200) * 50;
@@ -630,36 +902,27 @@ function updateOverlay(d) {
     dot.style.left = Math.max(5, Math.min(95, dotX)) + '%';
     dot.style.top = Math.max(5, Math.min(95, dotY)) + '%';
 
-    // Heatmap
     if (d.sensor_tl != null) {
       const sensors = [d.sensor_tl, d.sensor_tr, d.sensor_bl, d.sensor_br];
-      const maxSensor = Math.max(...sensors, 0.01);
+      const maxS = Math.max(...sensors, 0.01);
       const ids = ['hm-tl', 'hm-tr', 'hm-bl', 'hm-br'];
       for (let i = 0; i < 4; i++) {
         const el = document.getElementById(ids[i]);
-        const frac = sensors[i] / maxSensor;
-        el.style.background = heatColor(frac);
+        el.style.background = heatColor(sensors[i] / maxS);
         el.textContent = fmt(sensors[i], 1);
       }
     }
 
-    // Force trace
     forceHistory.push(d.total_kg);
     if (forceHistory.length > TRACE_LENGTH) forceHistory.shift();
-    const forceMax = Math.max(...forceHistory, 1);
-    drawTrace('force-trace-canvas', forceHistory, '#00cc66', 0, forceMax * 1.1);
+    drawTrace('force-trace-canvas', forceHistory, '#00cc66', 0, Math.max(...forceHistory, 1) * 1.1);
 
-    // Balance trace
     balanceHistory.push(pctL);
     if (balanceHistory.length > TRACE_LENGTH) balanceHistory.shift();
     drawTrace('balance-trace-canvas', balanceHistory, '#4a9eff', 0, 100);
 
-    // Skeleton
-    if (d._landmarks) {
-      drawSkeleton(d._landmarks);
-    }
+    if (d._landmarks) drawSkeleton(d._landmarks);
 
-    // Numeric metrics
     document.getElementById('cop_speed').textContent =
       d.cop_speed != null ? fmt(d.cop_speed, 0) + ' mm/s' : '--';
 
@@ -672,32 +935,23 @@ function updateOverlay(d) {
 
     document.getElementById('compression').textContent =
       d.compression != null ? fmt(d.compression, 2) + 'x' : '--';
-
     document.getElementById('force_bw').textContent =
       d.force_bw != null ? fmt(d.force_bw, 2) + ' BW' : '--';
-
     document.getElementById('left_kg').textContent =
       d.left_kg != null ? fmt(d.left_kg, 1) + ' kg' : '--';
-
     document.getElementById('right_kg').textContent =
       d.right_kg != null ? fmt(d.right_kg, 1) + ' kg' : '--';
-
     document.getElementById('rms_sway').textContent =
       d.rms_sway != null ? fmt(d.rms_sway, 1) + ' mm' : '--';
-
     document.getElementById('cop_path_length').textContent =
       d.cop_path_length != null ? fmt(d.cop_path_length, 0) + ' mm' : '--';
-
     document.getElementById('stance_width').textContent =
       d.stance_width != null ? fmt(d.stance_width, 0) + ' mm' : '--';
-
     document.getElementById('bodyweight_kg').textContent =
       d.bodyweight_kg != null ? fmt(d.bodyweight_kg, 1) + ' kg' : '--';
   }
 
-  // Nova ball panel
   if (d.ball_speed != null) {
-    novaPanel.classList.remove('hidden');
     document.getElementById('ball_speed').textContent = fmt(d.ball_speed, 0) + ' mph';
     document.getElementById('ball_spin').textContent =
       d.ball_spin != null ? fmt(d.ball_spin, 0) + ' rpm' : '--';
@@ -711,9 +965,7 @@ function updateOverlay(d) {
       d.ball_back_spin != null ? fmt(d.ball_back_spin, 0) + ' rpm' : '--';
   }
 
-  // Nova club panel
   if (d.club_speed != null) {
-    clubPanel.classList.remove('hidden');
     document.getElementById('club_speed').textContent = fmt(d.club_speed, 0) + ' mph';
     document.getElementById('club_path').textContent =
       d.club_path != null ? fmtSigned(d.club_path, 1) + '\u00b0' : '--';
@@ -726,6 +978,9 @@ function updateOverlay(d) {
   }
 }
 
+// --- Init ---
+// Start with defaults; server will send saved layout on connect
+applyPositions(DEFAULT_POSITIONS);
 connect();
 </script>
 </body>

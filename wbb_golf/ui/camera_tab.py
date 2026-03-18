@@ -359,7 +359,10 @@ class CameraTabWidget(QWidget):
             f"Hip Rot:      {result.hip_rotation_deg:+6.1f}\u00b0",
             f"Shoulder Rot: {result.shoulder_rotation_deg:+6.1f}\u00b0",
             f"X-Factor:     {result.x_factor_deg:+6.1f}\u00b0",
-            f"Spine Angle:  {result.spine_angle_deg:5.1f}\u00b0",
+            f"Torso Bend:   {result.torso_forward_bend_deg:+6.1f}\u00b0",
+            f"Torso Side:   {result.torso_side_bend_deg:+6.1f}\u00b0",
+            f"Pelvis Bend:  {result.pelvis_forward_bend_deg:+6.1f}\u00b0",
+            f"Pelvis Side:  {result.pelvis_side_bend_deg:+6.1f}\u00b0",
         ]
         if result.com_sway_mm is not None:
             lines.append(f"CoM Sway:     {result.com_sway_mm:+6.1f} mm")

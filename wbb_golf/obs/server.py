@@ -20,6 +20,7 @@ OBS setup:
 
 import asyncio
 import json
+import logging
 import threading
 import time
 from http import HTTPStatus
@@ -28,7 +29,11 @@ from pathlib import Path
 import websockets
 from websockets.http11 import Request, Response
 
+log = logging.getLogger("shanktuary.obs")
+
 OVERLAY_HTML = Path(__file__).parent / "overlay.html"
+LAYOUT_DIR = Path.home() / ".config" / "shanktuary"
+LAYOUT_FILE = LAYOUT_DIR / "overlay_layout.json"
 
 
 # All toggleable metrics with display labels, grouped by category
@@ -78,6 +83,20 @@ DEFAULT_VISIBLE = {
 }
 
 
+def _load_layout() -> dict | None:
+    """Load saved overlay layout from disk."""
+    try:
+        return json.loads(LAYOUT_FILE.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _save_layout(layout: dict) -> None:
+    """Save overlay layout to disk."""
+    LAYOUT_DIR.mkdir(parents=True, exist_ok=True)
+    LAYOUT_FILE.write_text(json.dumps(layout))
+
+
 class OBSOverlayServer:
     """Lightweight server that pushes metrics to OBS via WebSocket."""
 
@@ -90,6 +109,7 @@ class OBSOverlayServer:
         self._running = False
         self._server = None
         self.visible_metrics: set[str] = set(DEFAULT_VISIBLE)
+        self._layout: dict | None = _load_layout()
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -138,6 +158,9 @@ class OBSOverlayServer:
                 clean[k] = str(v)
         # Include visibility config so the overlay knows what to show
         clean["_visible"] = list(self.visible_metrics)
+        # Include layout so all clients share the same positions
+        if self._layout is not None:
+            clean["_layout"] = self._layout
         self._latest = clean
 
     def _run(self) -> None:
@@ -157,9 +180,15 @@ class OBSOverlayServer:
     async def _serve(self) -> None:
         async def handler(ws):
             self._clients.add(ws)
+            # Send current layout immediately on connect
+            if self._layout is not None:
+                try:
+                    await ws.send(json.dumps({"_layout": self._layout}))
+                except websockets.exceptions.ConnectionClosed:
+                    pass
             try:
-                async for _ in ws:
-                    pass  # We don't expect messages from clients
+                async for msg in ws:
+                    await self._handle_client_message(msg, ws)
             finally:
                 self._clients.discard(ws)
 
@@ -168,25 +197,20 @@ class OBSOverlayServer:
             # If this is a WebSocket upgrade request, let it through
             if request.headers.get("Upgrade", "").lower() == "websocket":
                 return None
-            # Regular HTTP requests: serve overlay page or return 404.
-            # Never return None for non-WebSocket requests — that would
-            # attempt a WS handshake and fail with InvalidUpgrade.
-            if request.path == "/" or request.path == "/overlay":
-                try:
-                    body = OVERLAY_HTML.read_bytes()
-                    return Response(
-                        HTTPStatus.OK,
-                        "OK",
-                        websockets.datastructures.Headers({
-                            "Content-Type": "text/html; charset=utf-8",
-                        }),
-                        body,
-                    )
-                except FileNotFoundError:
-                    return Response(HTTPStatus.NOT_FOUND, "Not Found",
-                                    websockets.datastructures.Headers(), b"overlay.html not found")
-            return Response(HTTPStatus.NOT_FOUND, "Not Found",
-                            websockets.datastructures.Headers(), b"Not Found")
+            # Any non-WebSocket HTTP request: serve the overlay page.
+            try:
+                body = OVERLAY_HTML.read_bytes()
+                return Response(
+                    HTTPStatus.OK,
+                    "OK",
+                    websockets.datastructures.Headers({
+                        "Content-Type": "text/html; charset=utf-8",
+                    }),
+                    body,
+                )
+            except FileNotFoundError:
+                return Response(HTTPStatus.NOT_FOUND, "Not Found",
+                                websockets.datastructures.Headers(), b"overlay.html not found")
 
         self._server = await websockets.serve(
             handler,
@@ -210,6 +234,46 @@ class OBSOverlayServer:
 
         self._server.close()
         await self._server.wait_closed()
+
+    async def _handle_client_message(self, raw: str, sender) -> None:
+        """Handle incoming messages from overlay clients."""
+        try:
+            msg = json.loads(raw)
+        except json.JSONDecodeError:
+            return
+
+        if msg.get("type") == "save_layout":
+            layout = msg.get("layout")
+            if isinstance(layout, dict):
+                self._layout = layout
+                _save_layout(layout)
+                log.info("Overlay layout saved (%d widgets)", len(layout))
+                # Broadcast to all OTHER clients so OBS picks it up
+                update = json.dumps({"_layout": layout})
+                for ws in self._clients.copy():
+                    if ws is sender:
+                        continue
+                    try:
+                        await ws.send(update)
+                    except websockets.exceptions.ConnectionClosed:
+                        pass
+
+        elif msg.get("type") == "reset_layout":
+            self._layout = None
+            try:
+                LAYOUT_FILE.unlink()
+            except OSError:
+                pass
+            log.info("Overlay layout reset to defaults")
+            # Broadcast reset to all OTHER clients
+            update = json.dumps({"_layout_reset": True})
+            for ws in self._clients.copy():
+                if ws is sender:
+                    continue
+                try:
+                    await ws.send(update)
+                except websockets.exceptions.ConnectionClosed:
+                    pass
 
     @property
     def url(self) -> str:
