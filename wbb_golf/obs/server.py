@@ -168,6 +168,9 @@ class OBSOverlayServer:
             # If this is a WebSocket upgrade request, let it through
             if request.headers.get("Upgrade", "").lower() == "websocket":
                 return None
+            # Regular HTTP requests: serve overlay page or return 404.
+            # Never return None for non-WebSocket requests — that would
+            # attempt a WS handshake and fail with InvalidUpgrade.
             if request.path == "/" or request.path == "/overlay":
                 try:
                     body = OVERLAY_HTML.read_bytes()
@@ -182,7 +185,8 @@ class OBSOverlayServer:
                 except FileNotFoundError:
                     return Response(HTTPStatus.NOT_FOUND, "Not Found",
                                     websockets.datastructures.Headers(), b"overlay.html not found")
-            return None
+            return Response(HTTPStatus.NOT_FOUND, "Not Found",
+                            websockets.datastructures.Headers(), b"Not Found")
 
         self._server = await websockets.serve(
             handler,
