@@ -19,6 +19,19 @@ class BenchmarkStat:
 
 
 @dataclass
+class ForcePlateBenchmark:
+    """Benchmark stats for force plate metrics (club-independent)."""
+    peak_pct_right_backswing: BenchmarkStat | None = None
+    pct_left_at_impact: BenchmarkStat | None = None
+    peak_force_bw: BenchmarkStat | None = None
+    transition_duration_s: BenchmarkStat | None = None
+    backswing_duration_s: BenchmarkStat | None = None
+    downswing_duration_s: BenchmarkStat | None = None
+    peak_cop_speed_mm_s: BenchmarkStat | None = None
+    peak_torque_nm: BenchmarkStat | None = None
+
+
+@dataclass
 class ClubBenchmark:
     """Benchmark stats for one club."""
     club_speed_mph: BenchmarkStat | None = None
@@ -34,6 +47,21 @@ def _parse_stat(data: dict | None) -> BenchmarkStat | None:
     if data is None:
         return None
     return BenchmarkStat(mean=data["mean"], std=data.get("std", 0.0))
+
+
+def _parse_force_plate(data: dict | None) -> ForcePlateBenchmark | None:
+    if data is None:
+        return None
+    return ForcePlateBenchmark(
+        peak_pct_right_backswing=_parse_stat(data.get("peak_pct_right_backswing")),
+        pct_left_at_impact=_parse_stat(data.get("pct_left_at_impact")),
+        peak_force_bw=_parse_stat(data.get("peak_force_bw")),
+        transition_duration_s=_parse_stat(data.get("transition_duration_s")),
+        backswing_duration_s=_parse_stat(data.get("backswing_duration_s")),
+        downswing_duration_s=_parse_stat(data.get("downswing_duration_s")),
+        peak_cop_speed_mm_s=_parse_stat(data.get("peak_cop_speed_mm_s")),
+        peak_torque_nm=_parse_stat(data.get("peak_torque_nm")),
+    )
 
 
 def _parse_club(data: dict) -> ClubBenchmark:
@@ -57,6 +85,8 @@ class BenchmarkStore:
         self._amateur: dict[str, dict[str, dict[str, ClubBenchmark]]] = {}  # gender -> group -> club -> benchmark
         self._tour_labels: dict[str, str] = {}  # label -> gender
         self._amateur_groups: dict[str, list[dict[str, Any]]] = {}  # gender -> list of group info
+        self._tour_fp: dict[str, ForcePlateBenchmark] = {}  # label -> force plate benchmark
+        self._amateur_fp: dict[str, dict[str, ForcePlateBenchmark]] = {}  # gender -> group -> fp benchmark
         self._loaded = False
 
     def load(self) -> None:
@@ -88,11 +118,15 @@ class BenchmarkStore:
                 clubs[club_name] = _parse_club(club_data)
             self._tour[label] = clubs
             self._tour_labels[label] = gender
+            fp = _parse_force_plate(data.get("force_plate"))
+            if fp is not None:
+                self._tour_fp[label] = fp
 
         elif level == "amateur" and "handicap_groups" in data:
             if gender not in self._amateur:
                 self._amateur[gender] = {}
                 self._amateur_groups[gender] = []
+                self._amateur_fp[gender] = {}
             for group_key, group_data in data["handicap_groups"].items():
                 group_label = group_data.get("label", group_key)
                 hcp_range = group_data.get("handicap_range", [0, 36])
@@ -104,6 +138,9 @@ class BenchmarkStore:
                     "label": group_label,
                     "range": hcp_range,
                 })
+                fp = _parse_force_plate(group_data.get("force_plate"))
+                if fp is not None:
+                    self._amateur_fp[gender][group_label] = fp
 
     def get_tour_benchmark(self, tour: str, club: str) -> ClubBenchmark | None:
         """Get tour benchmark for a specific club.
@@ -156,6 +193,40 @@ class BenchmarkStore:
         tour = "LPGA Tour" if gender == "female" else "PGA Tour"
         bm = self.get_tour_benchmark(tour, club)
         return tour, bm
+
+    def get_force_plate_benchmark(self, gender: str = "male",
+                                  handicap: int | None = None) -> tuple[str, ForcePlateBenchmark | None]:
+        """Get the best force plate benchmark for the given profile.
+
+        If handicap is provided, tries amateur data first, then falls
+        back to tour.  If handicap is None, returns tour data directly.
+        """
+        self.load()
+
+        if handicap is not None:
+            # Find matching amateur group
+            groups = self._amateur_groups.get(gender, [])
+            best_label = ""
+            best_dist = 999
+            for group_info in groups:
+                lo, hi = group_info["range"]
+                mid = (lo + hi) / 2
+                if lo <= handicap <= hi:
+                    best_label = group_info["label"]
+                    break
+                dist = abs(handicap - mid)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_label = group_info["label"]
+            if best_label:
+                fp = self._amateur_fp.get(gender, {}).get(best_label)
+                if fp is not None:
+                    return best_label, fp
+
+        # Fall back to tour
+        tour = "LPGA Tour" if gender == "female" else "PGA Tour"
+        fp = self._tour_fp.get(tour)
+        return tour, fp
 
     @property
     def available_tours(self) -> list[str]:

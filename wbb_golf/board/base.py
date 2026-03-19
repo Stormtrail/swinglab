@@ -109,6 +109,10 @@ class BoardBackend(ABC):
     def close(self) -> None:
         """Clean up resources."""
 
+    def shutdown(self) -> None:
+        """Power off the board hardware. Default: just close."""
+        self.close()
+
     @abstractmethod
     def read(self) -> SensorReading | None:
         """Non-blocking read. Returns a SensorReading if new data is available, else None."""

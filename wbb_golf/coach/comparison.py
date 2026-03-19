@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from .data_types import SwingSnapshot, BenchmarkComparison
-from .benchmarks import BenchmarkStore, ClubBenchmark, BenchmarkStat
+from .benchmarks import BenchmarkStore, ClubBenchmark, ForcePlateBenchmark, BenchmarkStat
 
 
 def _rate(value: float, stat: BenchmarkStat) -> tuple[float | None, str]:
@@ -72,5 +72,27 @@ class BenchmarkComparer:
             comp = _compare_stat(metric, label, value, stat, group_label)
             if comp is not None:
                 results.append(comp)
+
+        # Force plate comparisons
+        fp_label, fp_bm = self._store.get_force_plate_benchmark(gender, handicap)
+        if fp_bm is not None:
+            fp_comparisons = [
+                ("peak_trail_weight", "Trail Weight (backswing)",
+                 snapshot.peak_pct_right_backswing, fp_bm.peak_pct_right_backswing),
+                ("lead_weight_impact", "Lead Weight (impact)",
+                 snapshot.pct_left_at_impact, fp_bm.pct_left_at_impact),
+                ("peak_force", "Peak Force (BW)",
+                 snapshot.peak_force_bw, fp_bm.peak_force_bw),
+                ("transition_time", "Transition Time (s)",
+                 snapshot.transition_duration, fp_bm.transition_duration_s),
+                ("peak_cop_speed", "CoP Speed (mm/s)",
+                 snapshot.peak_cop_speed, fp_bm.peak_cop_speed_mm_s),
+                ("peak_torque", "Peak Torque (Nm)",
+                 snapshot.peak_torque_nm, fp_bm.peak_torque_nm),
+            ]
+            for metric, label, value, stat in fp_comparisons:
+                comp = _compare_stat(metric, label, value, stat, fp_label)
+                if comp is not None:
+                    results.append(comp)
 
         return results

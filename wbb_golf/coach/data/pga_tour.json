@@ -1,8 +1,18 @@
 {
-  "source": "TrackMan PGA Tour Averages 2024",
+  "source": "TrackMan PGA Tour Averages 2024 + GRF research (Hellström 2009, McNally 2020, Chu 2010)",
   "gender": "male",
   "level": "professional",
   "label": "PGA Tour",
+  "force_plate": {
+    "peak_pct_right_backswing": {"mean": 62.0, "std": 5.0},
+    "pct_left_at_impact": {"mean": 78.0, "std": 6.0},
+    "peak_force_bw": {"mean": 1.40, "std": 0.15},
+    "transition_duration_s": {"mean": 0.15, "std": 0.05},
+    "backswing_duration_s": {"mean": 0.82, "std": 0.10},
+    "downswing_duration_s": {"mean": 0.28, "std": 0.04},
+    "peak_cop_speed_mm_s": {"mean": 550.0, "std": 120.0},
+    "peak_torque_nm": {"mean": 18.0, "std": 5.0}
+  },
   "clubs": {
     "driver": {
       "club_speed_mph": {"mean": 114.3, "std": 4.2},

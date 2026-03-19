@@ -2,7 +2,7 @@
 
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QLabel,
-    QPushButton, QComboBox,
+    QPushButton, QComboBox, QCheckBox, QSpinBox,
 )
 from PySide6.QtCore import Signal
 
@@ -15,13 +15,19 @@ class SettingsDialog(QDialog):
     connect_requested = Signal()
     tare_requested = Signal()
     pair_requested = Signal()
+    poweroff_requested = Signal()
     camera_toggled = Signal(bool)
     nova_toggled = Signal(bool)
     obs_requested = Signal()
     orientation_changed = Signal(str)  # "landscape" or "portrait"
+    benchmarks_changed = Signal(bool, str, int)  # visible, gender, handicap
 
     def __init__(self, *, camera_active: bool, nova_active: bool,
-                 current_orientation: str, parent=None):
+                 current_orientation: str,
+                 show_benchmarks: bool = False,
+                 benchmark_gender: str = "male",
+                 benchmark_handicap: int = 15,
+                 parent=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(380)
@@ -58,6 +64,15 @@ class SettingsDialog(QDialog):
         self._tare_btn.clicked.connect(self.tare_requested.emit)
         tare_row.addWidget(self._tare_btn)
         board_layout.addLayout(tare_row)
+
+        poweroff_row = QHBoxLayout()
+        poweroff_row.addWidget(QLabel("Power off board:"))
+        poweroff_row.addStretch()
+        self._poweroff_btn = QPushButton("Power Off Board")
+        self._poweroff_btn.setToolTip("Turn off the balance board to save batteries")
+        self._poweroff_btn.clicked.connect(self.poweroff_requested.emit)
+        poweroff_row.addWidget(self._poweroff_btn)
+        board_layout.addLayout(poweroff_row)
 
         orient_row = QHBoxLayout()
         orient_row.addWidget(QLabel("Board orientation:"))
@@ -112,6 +127,42 @@ class SettingsDialog(QDialog):
 
         layout.addWidget(integ_group)
 
+        # ── Benchmarks section ──
+        bench_group = QGroupBox("Tour Benchmarks")
+        bench_layout = QVBoxLayout(bench_group)
+
+        self._bench_check = QCheckBox("Show benchmark ranges on graphs")
+        self._bench_check.setChecked(show_benchmarks)
+        bench_layout.addWidget(self._bench_check)
+
+        gender_row = QHBoxLayout()
+        gender_row.addWidget(QLabel("Compare against:"))
+        gender_row.addStretch()
+        self._gender_combo = QComboBox()
+        self._gender_combo.addItem("Male", "male")
+        self._gender_combo.addItem("Female", "female")
+        idx = self._gender_combo.findData(benchmark_gender)
+        if idx >= 0:
+            self._gender_combo.setCurrentIndex(idx)
+        gender_row.addWidget(self._gender_combo)
+        bench_layout.addLayout(gender_row)
+
+        hcp_row = QHBoxLayout()
+        hcp_row.addWidget(QLabel("Handicap:"))
+        hcp_row.addStretch()
+        self._hcp_spin = QSpinBox()
+        self._hcp_spin.setRange(-5, 54)
+        self._hcp_spin.setValue(benchmark_handicap)
+        self._hcp_spin.setToolTip("Set to 0 for scratch, or -1 to compare against tour pros")
+        hcp_row.addWidget(self._hcp_spin)
+        bench_layout.addLayout(hcp_row)
+
+        self._bench_check.toggled.connect(self._on_bench_changed)
+        self._gender_combo.currentIndexChanged.connect(self._on_bench_changed)
+        self._hcp_spin.valueChanged.connect(self._on_bench_changed)
+
+        layout.addWidget(bench_group)
+
         # ── Close button ──
         close_row = QHBoxLayout()
         close_row.addStretch()
@@ -144,3 +195,10 @@ class SettingsDialog(QDialog):
     def _on_nova(self, checked: bool) -> None:
         self._nova_btn.setText("Stop Nova" if checked else "Start Nova")
         self.nova_toggled.emit(checked)
+
+    def _on_bench_changed(self) -> None:
+        self.benchmarks_changed.emit(
+            self._bench_check.isChecked(),
+            self._gender_combo.currentData(),
+            self._hcp_spin.value(),
+        )

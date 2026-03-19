@@ -7,7 +7,7 @@ import sys
 
 log = logging.getLogger("shanktuary.main")
 
-from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog
+from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog, QPushButton
 from PySide6.QtCore import Qt, QTimer
 
 from ..board.base import (
@@ -148,6 +148,19 @@ class MainWindow(QMainWindow):
         self._controls = ControlsWidget()
         main_layout.addWidget(self._controls)
 
+        # Update banner (hidden by default)
+        self._update_banner = QPushButton("")
+        self._update_banner.setCursor(Qt.PointingHandCursor)
+        self._update_banner.setStyleSheet(
+            "QPushButton { background: #1a3a1a; color: #66cc66; border: 1px solid #336633;"
+            " padding: 6px 12px; border-radius: 4px; font-size: 12px; text-align: left; }"
+            "QPushButton:hover { background: #224422; }"
+        )
+        self._update_banner.hide()
+        self._update_banner.clicked.connect(self._on_update_clicked)
+        main_layout.addWidget(self._update_banner)
+        self._update_manifest: dict | None = None
+
         self._key_metrics = KeyMetricsBar()
         main_layout.addWidget(self._key_metrics)
 
@@ -199,6 +212,14 @@ class MainWindow(QMainWindow):
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
 
+        # Apply saved benchmark settings
+        if self._settings.get("show_benchmarks", False):
+            self._apply_benchmarks(
+                True,
+                self._settings.get("benchmark_gender", "male"),
+                self._settings.get("benchmark_handicap", 15),
+            )
+
         # First-launch wizard
         if not self._settings.get("first_launch_done", False):
             from .first_launch_dialog import FirstLaunchDialog
@@ -209,6 +230,11 @@ class MainWindow(QMainWindow):
             dlg.exec()
             self._settings["first_launch_done"] = True
             save_settings(self._settings)
+
+        # Background update check
+        from ..updater import UpdateChecker
+        self._update_checker = UpdateChecker()
+        self._update_checker.check_async(self._on_update_check_result)
 
         # Auto-start if backend provided
         if self._backend:
@@ -447,6 +473,85 @@ class MainWindow(QMainWindow):
         self._tare_collecting = True
         self._tare_samples = []
         self._controls.set_status("Taring... step off the boards", "#cccc00")
+
+    # ---- Auto-update ----
+
+    def _on_update_check_result(self, manifest: dict | None) -> None:
+        """Called from background thread when update check completes."""
+        if manifest is None:
+            return
+        self._update_manifest = manifest
+        version = manifest.get("version", "?")
+        notes = manifest.get("notes", "")
+        text = f"Update available: v{version}"
+        if notes:
+            text += f" - {notes}"
+        text += "  (click to download)"
+        # Use QTimer.singleShot to update UI from the main thread
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(0, lambda: self._show_update_banner(text))
+
+    def _show_update_banner(self, text: str) -> None:
+        self._update_banner.setText(text)
+        self._update_banner.show()
+
+    def _on_update_clicked(self) -> None:
+        """Download and launch the update."""
+        if self._update_manifest is None:
+            return
+        from ..updater import download_url_for_platform, download_update, launch_installer
+        url = download_url_for_platform(self._update_manifest)
+        if url is None:
+            self._controls.set_status("No update available for this platform", "orange")
+            return
+
+        self._update_banner.setText("Downloading update...")
+        self._update_banner.setEnabled(False)
+
+        import threading
+
+        def _do_download():
+            def _progress(downloaded, total):
+                if total > 0:
+                    pct = int(100 * downloaded / total)
+                    from PySide6.QtCore import QTimer
+                    QTimer.singleShot(0, lambda: self._update_banner.setText(
+                        f"Downloading update... {pct}%"))
+
+            path = download_update(url, progress_cb=_progress)
+            from PySide6.QtCore import QTimer
+            if path is not None:
+                QTimer.singleShot(0, lambda: self._on_download_complete(path))
+            else:
+                QTimer.singleShot(0, lambda: self._on_download_failed())
+
+        threading.Thread(target=_do_download, daemon=True, name="update-dl").start()
+
+    def _on_download_complete(self, path) -> None:
+        from ..updater import launch_installer
+        import sys
+        self._update_banner.setText("Update downloaded. Installing...")
+        launch_installer(path)
+        if sys.platform == "win32":
+            # On Windows, quit so the installer can replace files
+            self.close()
+        else:
+            # On Linux, the AppImage was replaced in place
+            self._update_banner.setText("Update installed. Restart the app to use the new version.")
+            self._update_banner.setEnabled(True)
+
+    def _on_download_failed(self) -> None:
+        self._update_banner.setText("Update download failed. Try again later.")
+        self._update_banner.setEnabled(True)
+
+    def _on_poweroff_board(self) -> None:
+        """Power off the balance board to save batteries."""
+        if not self._backend or not self._backend.is_open:
+            self._controls.set_status("No board connected", "orange")
+            return
+        self._backend.shutdown()
+        self._backend = None
+        self._controls.set_status("Board powered off", "#00cc66")
 
     def _on_calibrate(self) -> None:
         self._stance_calib.start()
@@ -1040,15 +1145,20 @@ class MainWindow(QMainWindow):
             camera_active=self._camera_active,
             nova_active=self._nova_active,
             current_orientation=self._orientation.value,
+            show_benchmarks=self._settings.get("show_benchmarks", False),
+            benchmark_gender=self._settings.get("benchmark_gender", "male"),
+            benchmark_handicap=self._settings.get("benchmark_handicap", 15),
             parent=self,
         )
         dlg.connect_requested.connect(self._on_connect)
         dlg.tare_requested.connect(self._on_tare)
         dlg.pair_requested.connect(self._on_pair)
+        dlg.poweroff_requested.connect(self._on_poweroff_board)
         dlg.camera_toggled.connect(self._on_camera_toggle)
         dlg.nova_toggled.connect(self._on_nova_toggle)
         dlg.obs_requested.connect(self._on_obs_settings)
         dlg.orientation_changed.connect(self._on_orientation_changed)
+        dlg.benchmarks_changed.connect(self._on_benchmarks_changed)
         dlg.exec()
 
     def _on_orientation_changed(self, value: str) -> None:
@@ -1065,6 +1175,38 @@ class MainWindow(QMainWindow):
             self._backend.orientation = self._orientation
         self._controls.set_status(
             f"Board orientation: {value}", "#00cc66")
+
+    def _on_benchmarks_changed(self, visible: bool, gender: str, handicap: int) -> None:
+        """Handle benchmark toggle from settings dialog."""
+        from .settings_config import save_settings
+        self._settings["show_benchmarks"] = visible
+        self._settings["benchmark_gender"] = gender
+        self._settings["benchmark_handicap"] = handicap
+        save_settings(self._settings)
+        self._apply_benchmarks(visible, gender, handicap)
+
+    def _apply_benchmarks(self, visible: bool, gender: str, handicap: int) -> None:
+        """Apply benchmark ranges to graph widgets."""
+        from ..coach.benchmarks import BenchmarkStore
+        store = BenchmarkStore()
+        label, fp = store.get_force_plate_benchmark(gender, handicap if handicap >= 0 else None)
+        # Pressure distribution widget: L/R weight bands
+        if fp is not None and visible:
+            impact = fp.pct_left_at_impact
+            backswing = fp.peak_pct_right_backswing
+            if impact is not None:
+                impact_lo = impact.mean - impact.std
+                impact_hi = impact.mean + impact.std
+            else:
+                impact_lo, impact_hi = 72, 84
+            if backswing is not None:
+                bs_lo = backswing.mean - backswing.std
+                bs_hi = backswing.mean + backswing.std
+            else:
+                bs_lo, bs_hi = 57, 67
+            self._viz_tabs._pressure_dist.set_benchmark_ranges(
+                impact_lo, impact_hi, bs_lo, bs_hi, label)
+        self._viz_tabs._pressure_dist.set_benchmarks_visible(visible)
 
     def _on_obs_settings(self) -> None:
         if not _OBS_AVAILABLE:

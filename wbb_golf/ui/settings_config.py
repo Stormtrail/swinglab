@@ -9,6 +9,9 @@ CONFIG_FILE = CONFIG_DIR / "settings.json"
 _DEFAULTS = {
     "board_orientation": "landscape",
     "first_launch_done": False,
+    "show_benchmarks": False,
+    "benchmark_gender": "male",
+    "benchmark_handicap": 15,
 }
 
 

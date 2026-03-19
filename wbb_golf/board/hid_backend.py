@@ -233,6 +233,24 @@ class HidBackend(BoardBackend):
             bottom_left=_CalibrationData(vals[3], vals[7], vals[11]),
         )
 
+    def shutdown(self) -> None:
+        """Power off the balance board by turning off LEDs, stopping
+        data reporting, and closing the HID connection.
+
+        The board powers down within a few seconds after losing its
+        active connection with all LEDs off.
+        """
+        if self._device is None:
+            return
+        try:
+            # Turn off all LEDs
+            self._send_report(bytes([RPT_LED, 0x00]))
+            # Stop data reporting (report mode 0x30 = buttons only, non-continuous)
+            self._send_report(bytes([RPT_DATA_REPORTING, 0x00, 0x30]))
+        except (IOError, OSError):
+            pass
+        self.close()
+
     def close(self) -> None:
         if self._device:
             self._device.close()

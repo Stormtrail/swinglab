@@ -1,0 +1,154 @@
+"""Auto-update checker — compares local version to releases.shanktuary.com."""
+
+from __future__ import annotations
+
+import json
+import logging
+import platform
+import subprocess
+import sys
+import threading
+from importlib.metadata import version as pkg_version
+from pathlib import Path
+from urllib.request import urlopen, Request
+from urllib.error import URLError
+
+log = logging.getLogger("shanktuary.updater")
+
+MANIFEST_URL = "https://releases.shanktuary.com/latest.json"
+DOWNLOAD_DIR = Path.home() / ".cache" / "shanktuary-updates"
+
+
+def current_version() -> str:
+    """Return the installed package version string."""
+    try:
+        return pkg_version("wbb-golf")
+    except Exception:
+        return "0.0.0"
+
+
+def _parse_version(v: str) -> tuple[int, ...]:
+    """Turn '0.5.24' into (0, 5, 24) for comparison."""
+    parts = []
+    for p in v.strip().lstrip("v").split("."):
+        try:
+            parts.append(int(p))
+        except ValueError:
+            break
+    return tuple(parts)
+
+
+def _is_newer(remote: str, local: str) -> bool:
+    return _parse_version(remote) > _parse_version(local)
+
+
+def check_for_update() -> dict | None:
+    """Check releases.shanktuary.com for a newer version.
+
+    Returns a dict with keys: version, windows_url, linux_url, notes
+    or None if up to date or on error.  Non-blocking safe to call from
+    a thread.
+    """
+    local = current_version()
+    log.info("Update check: local=%s, url=%s", local, MANIFEST_URL)
+
+    try:
+        req = Request(MANIFEST_URL, headers={"User-Agent": f"ShanktaurySwingLab/{local}"})
+        with urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read())
+    except (URLError, OSError, json.JSONDecodeError, ValueError) as e:
+        log.debug("Update check failed: %s", e)
+        return None
+
+    remote_version = data.get("version", "0.0.0")
+    if not _is_newer(remote_version, local):
+        log.info("Up to date (remote=%s)", remote_version)
+        return None
+
+    log.info("Update available: %s -> %s", local, remote_version)
+    return data
+
+
+def download_url_for_platform(manifest: dict) -> str | None:
+    """Return the download URL for the current platform, or None."""
+    if sys.platform == "win32":
+        return manifest.get("windows_url")
+    elif sys.platform == "linux":
+        return manifest.get("linux_url")
+    return None
+
+
+def download_update(url: str, progress_cb=None) -> Path | None:
+    """Download the update binary to the cache directory.
+
+    progress_cb(bytes_downloaded, total_bytes) is called periodically.
+    Returns the path to the downloaded file, or None on failure.
+    """
+    DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    filename = url.rsplit("/", 1)[-1]
+    dest = DOWNLOAD_DIR / filename
+
+    log.info("Downloading update: %s -> %s", url, dest)
+    try:
+        req = Request(url, headers={"User-Agent": "ShanktaurySwingLab"})
+        with urlopen(req, timeout=300) as resp:
+            total = int(resp.headers.get("Content-Length", 0))
+            downloaded = 0
+            with open(dest, "wb") as f:
+                while True:
+                    chunk = resp.read(256 * 1024)
+                    if not chunk:
+                        break
+                    f.write(chunk)
+                    downloaded += len(chunk)
+                    if progress_cb:
+                        progress_cb(downloaded, total)
+    except (URLError, OSError) as e:
+        log.error("Download failed: %s", e)
+        return None
+
+    log.info("Download complete: %s (%d bytes)", dest, dest.stat().st_size)
+    return dest
+
+
+def launch_installer(path: Path) -> None:
+    """Launch the downloaded installer and exit the current process."""
+    log.info("Launching installer: %s", path)
+    if sys.platform == "win32":
+        # Launch the Inno Setup installer
+        subprocess.Popen([str(path)], close_fds=True)
+    elif sys.platform == "linux":
+        # Replace the AppImage
+        path.chmod(0o755)
+        # Try to find the running AppImage path
+        appimage_path = Path(sys.executable).resolve()
+        if "AppImage" in str(appimage_path) or appimage_path.suffix == ".AppImage":
+            # Copy new AppImage over the old one
+            import shutil
+            shutil.copy2(str(path), str(appimage_path))
+            log.info("AppImage replaced at %s", appimage_path)
+
+
+class UpdateChecker:
+    """Background update checker with callback for UI integration."""
+
+    def __init__(self) -> None:
+        self._manifest: dict | None = None
+        self._thread: threading.Thread | None = None
+
+    def check_async(self, callback) -> None:
+        """Check for updates in the background.
+
+        callback(manifest_or_none) is called on completion.
+        """
+        def _run():
+            result = check_for_update()
+            self._manifest = result
+            callback(result)
+
+        self._thread = threading.Thread(target=_run, daemon=True, name="update-check")
+        self._thread.start()
+
+    @property
+    def manifest(self) -> dict | None:
+        return self._manifest

@@ -6,6 +6,12 @@
     "scratch": {
       "handicap_range": [0, 0],
       "label": "Scratch Male",
+      "force_plate": {
+        "peak_pct_right_backswing": {"mean": 60.0, "std": 5.0},
+        "pct_left_at_impact": {"mean": 75.0, "std": 7.0},
+        "peak_force_bw": {"mean": 1.30, "std": 0.15},
+        "transition_duration_s": {"mean": 0.20, "std": 0.06}
+      },
       "clubs": {
         "driver": {
           "club_speed_mph": {"mean": 110.0, "std": 5.0},
@@ -20,6 +26,12 @@
     "5_hcp": {
       "handicap_range": [1, 7],
       "label": "5 HCP Male",
+      "force_plate": {
+        "peak_pct_right_backswing": {"mean": 57.0, "std": 6.0},
+        "pct_left_at_impact": {"mean": 72.0, "std": 8.0},
+        "peak_force_bw": {"mean": 1.22, "std": 0.15},
+        "transition_duration_s": {"mean": 0.25, "std": 0.08}
+      },
       "clubs": {
         "driver": {
           "club_speed_mph": {"mean": 101.0, "std": 5.0},
@@ -34,6 +46,12 @@
     "10_hcp": {
       "handicap_range": [8, 12],
       "label": "10 HCP Male",
+      "force_plate": {
+        "peak_pct_right_backswing": {"mean": 55.0, "std": 6.0},
+        "pct_left_at_impact": {"mean": 68.0, "std": 9.0},
+        "peak_force_bw": {"mean": 1.15, "std": 0.15},
+        "transition_duration_s": {"mean": 0.30, "std": 0.10}
+      },
       "clubs": {
         "driver": {
           "club_speed_mph": {"mean": 95.0, "std": 5.0},
@@ -48,6 +66,12 @@
     "15_hcp": {
       "handicap_range": [13, 17],
       "label": "15 HCP Male",
+      "force_plate": {
+        "peak_pct_right_backswing": {"mean": 53.0, "std": 7.0},
+        "pct_left_at_impact": {"mean": 63.0, "std": 10.0},
+        "peak_force_bw": {"mean": 1.10, "std": 0.12},
+        "transition_duration_s": {"mean": 0.35, "std": 0.12}
+      },
       "clubs": {
         "driver": {
           "club_speed_mph": {"mean": 94.0, "std": 6.0},
@@ -62,6 +86,12 @@
     "20_hcp": {
       "handicap_range": [18, 25],
       "label": "20 HCP Male",
+      "force_plate": {
+        "peak_pct_right_backswing": {"mean": 51.0, "std": 7.0},
+        "pct_left_at_impact": {"mean": 58.0, "std": 10.0},
+        "peak_force_bw": {"mean": 1.05, "std": 0.12},
+        "transition_duration_s": {"mean": 0.40, "std": 0.15}
+      },
       "clubs": {
         "driver": {
           "club_speed_mph": {"mean": 92.0, "std": 6.0},

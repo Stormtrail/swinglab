@@ -1,8 +1,18 @@
 {
-  "source": "TrackMan LPGA Tour Averages 2024",
+  "source": "TrackMan LPGA Tour Averages 2024 + GRF research (Hellström 2009, McNally 2020)",
   "gender": "female",
   "level": "professional",
   "label": "LPGA Tour",
+  "force_plate": {
+    "peak_pct_right_backswing": {"mean": 58.0, "std": 5.0},
+    "pct_left_at_impact": {"mean": 75.0, "std": 6.0},
+    "peak_force_bw": {"mean": 1.25, "std": 0.12},
+    "transition_duration_s": {"mean": 0.18, "std": 0.05},
+    "backswing_duration_s": {"mean": 0.88, "std": 0.12},
+    "downswing_duration_s": {"mean": 0.30, "std": 0.04},
+    "peak_cop_speed_mm_s": {"mean": 480.0, "std": 100.0},
+    "peak_torque_nm": {"mean": 14.0, "std": 4.0}
+  },
   "clubs": {
     "driver": {
       "club_speed_mph": {"mean": 94.0, "std": 4.0},

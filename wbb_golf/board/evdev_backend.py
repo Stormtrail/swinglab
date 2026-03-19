@@ -66,6 +66,34 @@ class EvdevBackend(BoardBackend):
         self._device = evdev.InputDevice(path)
         self._device.grab()  # exclusive access
 
+    def shutdown(self) -> None:
+        """Power off the balance board by disconnecting Bluetooth.
+
+        On Linux the hid-wiimote kernel driver handles the board.
+        Disconnecting the Bluetooth link causes the board to power
+        down within a few seconds.
+        """
+        import subprocess
+        # Grab the Bluetooth address from the device's phys path before closing
+        bt_addr = None
+        if self._device is not None:
+            # evdev phys looks like "001f:0306 00:1e:35:xx:xx:xx"
+            phys = getattr(self._device, "phys", "") or ""
+            parts = phys.split()
+            for p in parts:
+                if p.count(":") == 5:
+                    bt_addr = p.upper()
+                    break
+        self.close()
+        if bt_addr:
+            try:
+                subprocess.run(
+                    ["bluetoothctl", "disconnect", bt_addr],
+                    timeout=5, capture_output=True,
+                )
+            except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+                pass
+
     def close(self) -> None:
         if self._device:
             try:

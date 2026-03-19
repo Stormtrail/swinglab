@@ -70,3 +70,65 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: release-assets/*
+
+  # ── Upload to Cloudflare R2 for auto-updater ──
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        run: echo "ver=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ShanktaurySwingLab-Setup-windows
+          path: r2-upload/
+
+      - name: Install AWS CLI (for S3-compatible R2 upload)
+        run: pip install awscli
+
+      - name: Create update manifest
+        run: |
+          VER="${{ steps.version.outputs.ver }}"
+          cat > r2-upload/latest.json << EOF
+          {
+            "version": "${VER}",
+            "windows_url": "https://releases.shanktuary.com/ShanktaurySwingLab-Setup-${VER}.exe",
+            "linux_url": "https://releases.shanktuary.com/ShanktaurySwingLab-${VER}-x86_64.AppImage",
+            "notes": ""
+          }
+          EOF
+          echo "Manifest:"
+          cat r2-upload/latest.json
+
+      - name: Rename installer with version
+        run: |
+          VER="${{ steps.version.outputs.ver }}"
+          # Rename the installer to include version
+          for f in r2-upload/ShanktaurySwingLab-Setup-*.exe; do
+            mv "$f" "r2-upload/ShanktaurySwingLab-Setup-${VER}.exe"
+            break
+          done
+          ls -la r2-upload/
+
+      - name: Upload to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          # Upload installer
+          aws s3 cp r2-upload/ s3://shanktuary-releases/ \
+            --endpoint-url "$R2_ENDPOINT" \
+            --recursive \
+            --no-sign-request=false
+
+          echo "Upload complete. Files in R2:"
+          aws s3 ls s3://shanktuary-releases/ \
+            --endpoint-url "$R2_ENDPOINT"
