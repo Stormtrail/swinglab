@@ -107,15 +107,8 @@ jobs:
           echo "Manifest:"
           cat r2-upload/latest.json
 
-      - name: Rename installer with version
-        run: |
-          VER="${{ steps.version.outputs.ver }}"
-          # Rename the installer to include version
-          for f in r2-upload/ShanktaurySwingLab-Setup-*.exe; do
-            mv "$f" "r2-upload/ShanktaurySwingLab-Setup-${VER}.exe"
-            break
-          done
-          ls -la r2-upload/
+      - name: List files for upload
+        run: ls -la r2-upload/
 
       - name: Upload to Cloudflare R2
         env:
