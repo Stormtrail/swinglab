@@ -221,7 +221,12 @@ class CameraCaptureThread(QThread):
         interval = 1.0 / self._target_fps
         frame_ts_ms = 0
         consecutive_failures = 0
-        max_failures = 90  # ~3 seconds at 30fps
+        # Warm-up: some Windows cameras (MSMF) need several seconds
+        # after open() before the first frame is available.  Use a
+        # generous limit for the initial warm-up (5 s), then switch
+        # to a tighter limit once we've received at least one frame.
+        warmup_max_failures = 100   # 100 × 0.05 s = 5 s warm-up budget
+        runtime_max_failures = 90   # 90 × 0.01 s ≈ 1 s for mid-stream drops
         frames_read = 0
 
         try:
@@ -232,7 +237,8 @@ class CameraCaptureThread(QThread):
                     consecutive_failures += 1
                     if consecutive_failures == 1:
                         log.warning("Camera %s: frame read failed", self._device_index)
-                    if consecutive_failures >= max_failures:
+                    max_f = warmup_max_failures if frames_read == 0 else runtime_max_failures
+                    if consecutive_failures >= max_f:
                         log.error(
                             "Camera %s: %d consecutive read failures, giving up",
                             self._device_index, consecutive_failures,
@@ -241,7 +247,8 @@ class CameraCaptureThread(QThread):
                             f"Camera {self._device_index} stopped responding"
                         )
                         break
-                    time.sleep(0.01)
+                    # Longer sleep during warm-up, shorter during runtime
+                    time.sleep(0.05 if frames_read == 0 else 0.01)
                     continue
                 if consecutive_failures > 0:
                     log.info(

@@ -244,6 +244,9 @@ class MainWindow(QMainWindow):
             self._backend.close()
 
         self._backend = backend
+        # Push current orientation to backends that handle it internally
+        if hasattr(backend, 'orientation'):
+            backend.orientation = self._orientation
         self._backend.open()
         self._viz_tabs.clear_all()
         self._swing_detector.reset()
@@ -536,8 +539,11 @@ class MainWindow(QMainWindow):
                 if reading is None:
                     break
 
-                # Remap sensors for board orientation (portrait mode)
-                reading = remap_for_orientation(reading, self._orientation)
+                # Remap sensors for board orientation (portrait mode).
+                # SerialBackend handles per-plate remap internally, so
+                # only apply the combined remap for single-board backends.
+                if not hasattr(self._backend, 'orientation'):
+                    reading = remap_for_orientation(reading, self._orientation)
 
                 # Tare collection: gather 50 samples then compute offsets
                 if self._tare_collecting:
@@ -1054,6 +1060,9 @@ class MainWindow(QMainWindow):
         w, l = get_board_dimensions(self._orientation)
         self._cop_calc = CoPCalculator(board_width=w, board_length=l)
         self._torque_calc = TorqueCalculator(board_width=w, board_length=l)
+        # Push orientation to serial backend (per-plate remap)
+        if self._backend and hasattr(self._backend, 'orientation'):
+            self._backend.orientation = self._orientation
         self._controls.set_status(
             f"Board orientation: {value}", "#00cc66")
 

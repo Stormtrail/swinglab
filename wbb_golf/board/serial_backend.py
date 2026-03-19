@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import serial
 import serial.tools.list_ports
 
-from .base import BoardBackend, SensorReading
+from .base import BoardBackend, BoardOrientation, SensorReading, remap_for_orientation
 
 
 # Frame protocol constants
@@ -98,9 +98,18 @@ class SerialBackend(BoardBackend):
         self._buf = bytearray()
         self._is_open = False
         self._last_dual: DualPlateReading | None = None
+        self._orientation = BoardOrientation.LANDSCAPE
         # Physical plate dimensions (per foot)
         self.plate_width_mm = plate_width_mm
         self.plate_length_mm = plate_length_mm
+
+    @property
+    def orientation(self) -> BoardOrientation:
+        return self._orientation
+
+    @orientation.setter
+    def orientation(self, value: BoardOrientation) -> None:
+        self._orientation = value
 
     def open(self) -> None:
         port = self._port or find_esp32_port()
@@ -148,6 +157,14 @@ class SerialBackend(BoardBackend):
         self._last_dual = dual
         left = dual.left
         right = dual.right
+
+        # Remap each plate individually for orientation BEFORE combining.
+        # This is critical for portrait mode — the single-board remap
+        # applied to the combined view would scramble the left/right
+        # foot axis into front/back.
+        if self._orientation != BoardOrientation.LANDSCAPE:
+            left = remap_for_orientation(left, self._orientation)
+            right = remap_for_orientation(right, self._orientation)
 
         # Combine per-foot 4-corner into the standard 4-sensor layout:
         # Left foot front (TL+TR of left plate) → combined TL
