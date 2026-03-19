@@ -116,11 +116,9 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
         run: |
-          # Upload installer
           aws s3 cp r2-upload/ s3://shanktuary-releases/ \
             --endpoint-url "$R2_ENDPOINT" \
-            --recursive \
-            --no-sign-request=false
+            --recursive
 
           echo "Upload complete. Files in R2:"
           aws s3 ls s3://shanktuary-releases/ \
