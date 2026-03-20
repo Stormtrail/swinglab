@@ -1,42 +1,192 @@
-# Agent Instructions
+# Agent Instructions — SwingLab
 
-This project uses **bd** (beads) for issue tracking. Run `bd onboard` to get started.
+This project uses **bd** (beads) for issue tracking and **Linear** for pipeline orchestration.
 
-## Quick Reference
+## Project Context
+
+**Shanktuary Swing Lab** — PySide6 force plate golf swing analyzer.
+
+- **Language:** Python 3.10+
+- **UI:** PySide6 + pyqtgraph
+- **Tests:** `python -m pytest tests/ -v`
+- **Linear project:** SwingLab Development (team: ShanktuarySportsScience)
+
+## Beads Quick Reference
 
 ```bash
 bd ready              # Find available work
 bd show <id>          # View issue details
-bd update <id> --claim  # Claim work atomically
+bd update <id> --status in_progress  # Claim work
 bd close <id>         # Complete work
-bd dolt push          # Push beads data to remote
+bd sync               # Sync with git
 ```
 
-## Non-Interactive Shell Commands
+---
 
-**ALWAYS use non-interactive flags** with file operations to avoid hanging on confirmation prompts.
+## Linear Pipeline Protocol
 
-Shell commands like `cp`, `mv`, and `rm` may be aliased to include `-i` (interactive) mode on some systems, causing the agent to hang indefinitely waiting for y/n input.
+If your sling args contain **`LINEAR:`**, you are working a Linear pipeline stage.
+Read this section carefully — it overrides the standard polecat work lifecycle.
 
-**Use these forms instead:**
+### Linear API Access
+
+**Use `curl` against Linear's GraphQL API directly.** Do NOT use `mcp__Linear__*` tools — the
+MCP SSE transport hangs indefinitely and will waste your entire session.
+
 ```bash
-# Force overwrite without prompting
-cp -f source dest           # NOT: cp source dest
-mv -f source dest           # NOT: mv source dest
-rm -f file                  # NOT: rm file
-
-# For recursive operations
-rm -rf directory            # NOT: rm -r directory
-cp -rf source dest          # NOT: cp -r source dest
+LINEAR_KEY=$(grep LINEAR_API_KEY /home/shreen/gt/swinglab-discord-bot/.env | cut -d= -f2)
 ```
 
-**Other commands that may prompt:**
-- `scp` - use `-o BatchMode=yes` for non-interactive
-- `ssh` - use `-o BatchMode=yes` to fail instead of prompting
-- `apt-get` - use `-y` flag
-- `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
+**Read an issue:**
+```bash
+curl -s --max-time 15 -X POST https://api.linear.app/graphql \
+  -H "Authorization: $LINEAR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "{ issue(id: \"<IDENTIFIER>\") { id identifier title description url state { name } comments { nodes { body createdAt user { name } } } } }"}' | python3 -m json.tool
+```
 
-<!-- BEGIN BEADS INTEGRATION profile:full hash:d4f96305 -->
+**Post a comment** (requires the issue UUID from the `id` field above, NOT the identifier):
+```bash
+curl -s --max-time 15 -X POST https://api.linear.app/graphql \
+  -H "Authorization: $LINEAR_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"query\": \"mutation { commentCreate(input: { issueId: \\\"<ISSUE_UUID>\\\", body: \\\"<COMMENT_BODY>\\\" }) { success } }\"}" | python3 -m json.tool
+```
+
+**Move issue to a state** (can use identifier like SHA-6):
+```bash
+curl -s --max-time 15 -X POST https://api.linear.app/graphql \
+  -H "Authorization: $LINEAR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "mutation { issueUpdate(id: \"<IDENTIFIER>\", input: { stateId: \"<STATE_ID>\" }) { success } }"}' | python3 -m json.tool
+```
+
+**State IDs (ShanktuarySportsScience team):**
+
+| State | ID |
+|-------|-----|
+| Todo | `c184b789-8a72-4890-a5cf-e9da56175a0e` |
+| In Progress | `7afd864c-fd51-45a2-8a26-482ba41accf5` |
+| Human Review | `094a475f-9bd0-489d-9667-5b25299bd6dc` |
+| Gate Approved | `f8b87d6e-afcb-42f2-a342-c6ae4608d397` |
+| Rework | `e77875fd-cc4f-4634-b20c-3f2b8bbcfb4e` |
+| Done | `e052dd42-2d08-46cf-b065-82f588c3f806` |
+| Canceled | `e75e1bfb-aa4c-4683-a14a-f1ddd273b3c2` |
+
+### How it works
+
+The Mayor polls Linear for issues in the SwingLab Development project and slings
+them to polecats with args like: `LINEAR: investigate SHA-42 https://linear.app/...`
+
+Your args tell you:
+1. **The stage** — investigate, implement, code-review, or merge
+2. **The issue identifier** — e.g. SHA-42
+3. **The issue URL** — link to the Linear issue
+
+### Stage: investigate
+
+**Goal:** Understand the problem. Post findings. Do NOT write code.
+
+1. Read the Linear issue via curl (see helper commands above).
+2. Read relevant source files in the repo — **read the CURRENT code on disk**, not just git history.
+3. If a bug: try to reproduce via tests. If a feature: map affected files/modules.
+4. **VERIFY all claims against current code.** Before claiming something is fixed:
+   - Read the actual file and confirm the fix is present in the current code.
+   - Do NOT trust git history alone — fixes may have been reverted.
+   - Do NOT fabricate commit hashes. If you reference a commit, verify it exists with `git show <hash>`.
+   - If you believe a fix already exists, quote the exact line numbers from the current file.
+5. Post a comment on the Linear issue via curl titled `## Investigation`:
+   - Root cause or Requirements
+   - Affected files with **exact line numbers** from current code
+   - Risks or open questions
+   - Proposed approach (3-5 bullets)
+   - If claiming "already fixed": include the exact code snippet proving it
+6. Move the issue to **Human Review** via curl (state ID: `094a475f-9bd0-489d-9667-5b25299bd6dc`).
+7. Update the bead: `bd update <bead-id> --notes "Investigation posted to Linear"`
+8. Exit: `gt done --status DEFERRED` (no code to merge — investigation only)
+
+**Do NOT:** Create branches, write code, open PRs, or claim fixes exist without verifying the current source.
+
+### Stage: implement
+
+**Goal:** Write code, run tests, open a PR.
+
+1. Read the Linear issue and investigation comments via curl.
+2. Create a feature branch: `git checkout -b <identifier>-<short-desc>`
+3. Implement the solution. Follow existing code patterns.
+4. Run tests: `python -m pytest tests/ -v` — all must pass.
+5. Push and open a PR:
+   ```bash
+   git push -u origin HEAD
+   gh pr create --title "<identifier>: <title>" --body "<description>"
+   ```
+6. Post a comment on the Linear issue via curl: `## Implementation` with summary and PR link.
+7. Move the issue to **Human Review** via curl (state ID: `094a475f-9bd0-489d-9667-5b25299bd6dc`).
+8. Exit: `gt done` (submits branch to merge queue)
+
+**On rework:** Check for existing branch/PR first. Push to existing PR, don't create a new one.
+
+### Stage: code-review
+
+**Goal:** Independent adversarial review. Do NOT write code.
+
+1. Read the Linear issue and the full diff: `git diff main...HEAD`
+2. Read surrounding code for context, not just the diff.
+3. Evaluate: correctness, quality, safety, tests, performance.
+4. Run tests yourself: `python -m pytest tests/ -v`
+5. Post a comment on the Linear issue via curl: `## Code Review` with findings.
+6. Move the issue to **Human Review** via curl (state ID: `094a475f-9bd0-489d-9667-5b25299bd6dc`).
+7. Exit: `gt done --status DEFERRED` (no code to merge — review only)
+
+**Do NOT:** Make code changes, create branches, or modify PRs.
+
+### Stage: merge
+
+**Goal:** Merge the approved PR.
+
+1. Find the PR: `gh pr list --state open` (match by branch/issue).
+2. Verify CI passes: `gh pr view <number> --json statusCheckRollup`
+3. Merge: `gh pr merge <number> --squash --delete-branch`
+4. Post a comment on the Linear issue via curl confirming the merge.
+5. Move the issue to **Done** via curl (state ID: `e052dd42-2d08-46cf-b065-82f588c3f806`).
+6. Exit: `gt done --status DEFERRED` (PR already merged directly)
+
+### Rework handling
+
+If your args contain `REWORK:`, a human requested changes. Read the most recent
+comments on the Linear issue to understand what needs fixing. The workspace may
+already have a branch/PR from a prior run — build on it, don't start over.
+
+---
+
+## Landing the Plane (Session Completion)
+
+**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
+
+**MANDATORY WORKFLOW:**
+
+1. **File issues for remaining work** - Create issues for anything that needs follow-up
+2. **Run quality gates** (if code changed) - Tests, linters, builds
+3. **Update issue status** - Close finished work, update in-progress items
+4. **PUSH TO REMOTE** - This is MANDATORY:
+   ```bash
+   git pull --rebase
+   bd sync
+   git push
+   git status  # MUST show "up to date with origin"
+   ```
+5. **Clean up** - Clear stashes, prune remote branches
+6. **Verify** - All changes committed AND pushed
+7. **Hand off** - Provide context for next session
+
+**CRITICAL RULES:**
+- Work is NOT complete until `git push` succeeds
+- NEVER stop before pushing - that leaves work stranded locally
+- NEVER say "ready to push when you are" - YOU must push
+- If push fails, resolve and retry until it succeeds
+
+
+<!-- BEGIN BEADS INTEGRATION -->
 ## Issue Tracking with bd (beads)
 
 **IMPORTANT**: This project uses **bd (beads)** for ALL issue tracking. Do NOT use markdown TODOs, task lists, or other tracking methods.
@@ -120,31 +270,5 @@ bd automatically syncs via Dolt:
 - ❌ Do NOT duplicate tracking systems
 
 For more details, see README.md and docs/QUICKSTART.md.
-
-## Landing the Plane (Session Completion)
-
-**When ending a work session**, you MUST complete ALL steps below. Work is NOT complete until `git push` succeeds.
-
-**MANDATORY WORKFLOW:**
-
-1. **File issues for remaining work** - Create issues for anything that needs follow-up
-2. **Run quality gates** (if code changed) - Tests, linters, builds
-3. **Update issue status** - Close finished work, update in-progress items
-4. **PUSH TO REMOTE** - This is MANDATORY:
-   ```bash
-   git pull --rebase
-   bd dolt push
-   git push
-   git status  # MUST show "up to date with origin"
-   ```
-5. **Clean up** - Clear stashes, prune remote branches
-6. **Verify** - All changes committed AND pushed
-7. **Hand off** - Provide context for next session
-
-**CRITICAL RULES:**
-- Work is NOT complete until `git push` succeeds
-- NEVER stop before pushing - that leaves work stranded locally
-- NEVER say "ready to push when you are" - YOU must push
-- If push fails, resolve and retry until it succeeds
 
 <!-- END BEADS INTEGRATION -->
