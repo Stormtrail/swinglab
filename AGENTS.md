@@ -83,6 +83,27 @@ Your args tell you:
 2. **The issue identifier** — e.g. SHA-42
 3. **The issue URL** — link to the Linear issue
 
+### Agent traceability (REQUIRED)
+
+Every Linear comment you post (`## Investigation`, `## Implementation`, `## Code Review`,
+merge confirmation) **MUST** include an agent footer as the last line:
+
+```
+_Agent: <your-model-name>_
+```
+
+To determine your model name: you are the model running this session. Use the name
+from your system prompt or identify yourself (e.g. `claude`, `gemini`, `codex`, `goose`).
+If you don't know your model, use `unknown`.
+
+Example footer for an investigation comment:
+```
+## Investigation
+... findings ...
+
+_Agent: claude_
+```
+
 ### Stage: investigate
 
 **Goal:** Understand the problem. Post findings. Do NOT write code.
