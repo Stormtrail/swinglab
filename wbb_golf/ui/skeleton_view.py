@@ -1,42 +1,30 @@
 """Skeleton-only view: stick figure on a dark background (no camera feed).
 
-Supports per-joint click-and-drag manipulation.  While a joint is being
-dragged the live pose feed is paused; double-click the background to
-return to live mode.
+Displays the MediaPipe skeleton with elbow and wrist angle arcs when a
+``GolfPoseResult`` is provided via ``update_pose()``.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 
 from PySide6.QtWidgets import QWidget
-from PySide6.QtGui import QPainter, QPen, QColor, QFont, QCursor
-from PySide6.QtCore import Qt, QPointF, Signal
+from PySide6.QtGui import QPainter, QPen, QColor, QFont
+from PySide6.QtCore import Qt, QPointF, QRectF
 
 from wbb_golf.camera.com_estimator import SEGMENTS, _get_point
 from .camera_tab import _CONNECTIONS
 
 
-# MediaPipe landmark names (indices 0-32)
-_LANDMARK_NAMES: list[str] = [
-    "nose",                                               # 0
-    "left_eye_inner", "left_eye", "left_eye_outer",       # 1-3
-    "right_eye_inner", "right_eye", "right_eye_outer",    # 4-6
-    "left_ear", "right_ear",                              # 7-8
-    "mouth_left", "mouth_right",                          # 9-10
-    "left_shoulder", "right_shoulder",                     # 11-12
-    "left_elbow", "right_elbow",                          # 13-14
-    "left_wrist", "right_wrist",                          # 15-16
-    "left_pinky", "right_pinky",                          # 17-18
-    "left_index", "right_index",                          # 19-20
-    "left_thumb", "right_thumb",                          # 21-22
-    "left_hip", "right_hip",                              # 23-24
-    "left_knee", "right_knee",                            # 25-26
-    "left_ankle", "right_ankle",                          # 27-28
-    "left_heel", "right_heel",                            # 29-30
-    "left_foot_index", "right_foot_index",                # 31-32
-]
+# MediaPipe landmark indices for angle display
+_LEFT_SHOULDER = 11
+_RIGHT_SHOULDER = 12
+_LEFT_ELBOW = 13
+_RIGHT_ELBOW = 14
+_LEFT_WRIST = 15
+_RIGHT_WRIST = 16
+_LEFT_INDEX = 19
+_RIGHT_INDEX = 20
 
 # Indices of joints used in skeleton connections (the ones we draw)
 _SKELETON_JOINT_INDICES: set[int] = set()
@@ -44,69 +32,42 @@ for _a, _b in _CONNECTIONS:
     _SKELETON_JOINT_INDICES.add(_a)
     _SKELETON_JOINT_INDICES.add(_b)
 
-_HIT_RADIUS_PX = 12  # click catch radius in pixels
+# Angle arc display settings
+_ARC_RADIUS = 20  # pixels
+_ARC_COLOR_ELBOW = QColor(0, 200, 255, 200)   # cyan
+_ARC_COLOR_WRIST = QColor(255, 180, 0, 200)   # orange
 
-
-@dataclass
-class MutableLandmark:
-    """Lightweight mutable copy of a MediaPipe landmark."""
-    x: float = 0.0
-    y: float = 0.0
-    z: float = 0.0
-    visibility: float = 1.0
-
-    @classmethod
-    def from_landmark(cls, lm) -> MutableLandmark:
-        return cls(x=lm.x, y=lm.y, z=getattr(lm, "z", 0.0),
-                   visibility=lm.visibility)
-
-
-def _copy_landmarks(landmarks) -> list[MutableLandmark]:
-    """Create a mutable deep copy of a landmarks list."""
-    return [MutableLandmark.from_landmark(lm) for lm in landmarks]
+# Pairs: (vertex_idx, arm_a_idx, arm_b_idx, result_field, color)
+_ANGLE_JOINTS = [
+    (_LEFT_ELBOW, _LEFT_SHOULDER, _LEFT_WRIST, "left_elbow_angle_deg", _ARC_COLOR_ELBOW),
+    (_RIGHT_ELBOW, _RIGHT_SHOULDER, _RIGHT_WRIST, "right_elbow_angle_deg", _ARC_COLOR_ELBOW),
+    (_LEFT_WRIST, _LEFT_ELBOW, _LEFT_INDEX, "left_wrist_angle_deg", _ARC_COLOR_WRIST),
+    (_RIGHT_WRIST, _RIGHT_ELBOW, _RIGHT_INDEX, "right_wrist_angle_deg", _ARC_COLOR_WRIST),
+]
 
 
 class SkeletonView(QWidget):
     """Draws the MediaPipe skeleton on a plain dark background.
 
-    Supports interactive per-joint dragging:
-    - Click + drag a joint to reposition it.
-    - While editing, live ``update_pose()`` calls are buffered.
-    - Double-click the background to return to live mode.
+    When a ``GolfPoseResult`` is supplied, elbow and wrist angles are
+    drawn as arcs and numeric readouts at the corresponding joints.
     """
 
     _BG_COLOR = QColor(30, 30, 30)
 
-    # Emitted as (joint_index, norm_x, norm_y) when user moves a joint
-    joint_moved = Signal(int, float, float)
-    # Emitted when entering/leaving edit mode
-    edit_mode_changed = Signal(bool)
-
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._landmarks = None
+        self._pose_result = None
         self._skeleton_visible = True
         self._com_visible = True
-
-        # Manipulation state
-        self._edit_mode = False           # True while user is manipulating joints
-        self._edited_landmarks = None     # mutable copy used during editing
-        self._hovered_joint: int | None = None   # index of joint under cursor
-        self._dragged_joint: int | None = None   # index of joint being dragged
-
-        self.setMouseTracking(True)
 
     # -- public API ----------------------------------------------------------
 
     def update_pose(self, landmarks, pose_result=None) -> None:
-        """Store latest landmarks and schedule a repaint.
-
-        If in edit mode, the incoming data is ignored so the user's
-        modifications are preserved.
-        """
-        if self._edit_mode:
-            return
+        """Store latest landmarks and pose result, schedule a repaint."""
         self._landmarks = landmarks
+        self._pose_result = pose_result
         self.update()
 
     def set_skeleton_visible(self, visible: bool) -> None:
@@ -117,130 +78,6 @@ class SkeletonView(QWidget):
         self._com_visible = visible
         self.update()
 
-    @property
-    def is_editing(self) -> bool:
-        return self._edit_mode
-
-    def exit_edit_mode(self) -> None:
-        """Programmatically leave edit mode and resume live updates."""
-        if not self._edit_mode:
-            return
-        self._edit_mode = False
-        self._edited_landmarks = None
-        self._dragged_joint = None
-        self.edit_mode_changed.emit(False)
-        self.setCursor(QCursor(Qt.ArrowCursor))
-        self.update()
-
-    # -- active landmarks helper ---------------------------------------------
-
-    def _active_landmarks(self):
-        """Return the currently-displayed landmarks (edited or live)."""
-        if self._edit_mode and self._edited_landmarks is not None:
-            return self._edited_landmarks
-        return self._landmarks
-
-    # -- hit testing ---------------------------------------------------------
-
-    def _hit_joint(self, pos_x: float, pos_y: float) -> int | None:
-        """Return the index of the nearest visible joint within hit radius,
-        or None."""
-        lm = self._active_landmarks()
-        if not lm:
-            return None
-
-        w = self.width()
-        h = self.height()
-        best_idx = None
-        best_dist = _HIT_RADIUS_PX + 1
-
-        for idx, pt in enumerate(lm):
-            if pt.visibility <= 0.5:
-                continue
-            # Only hit-test joints that are part of the skeleton connections
-            if idx not in _SKELETON_JOINT_INDICES:
-                continue
-            jx = pt.x * w
-            jy = pt.y * h
-            dist = math.hypot(pos_x - jx, pos_y - jy)
-            if dist < best_dist:
-                best_dist = dist
-                best_idx = idx
-
-        return best_idx
-
-    # -- mouse events --------------------------------------------------------
-
-    def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() != Qt.LeftButton:
-            return super().mousePressEvent(event)
-
-        joint = self._hit_joint(event.position().x(), event.position().y())
-        if joint is None:
-            return super().mousePressEvent(event)
-
-        # Enter edit mode on first joint grab
-        if not self._edit_mode:
-            lm = self._landmarks
-            if not lm:
-                return
-            self._edited_landmarks = _copy_landmarks(lm)
-            self._edit_mode = True
-            self.edit_mode_changed.emit(True)
-
-        self._dragged_joint = joint
-        self.setCursor(QCursor(Qt.ClosedHandCursor))
-        self.update()
-
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        px = event.position().x()
-        py = event.position().y()
-
-        if self._dragged_joint is not None and self._edited_landmarks is not None:
-            # Drag: update the joint position
-            w = self.width()
-            h = self.height()
-            if w > 0 and h > 0:
-                lm = self._edited_landmarks[self._dragged_joint]
-                lm.x = max(0.0, min(1.0, px / w))
-                lm.y = max(0.0, min(1.0, py / h))
-                self.joint_moved.emit(self._dragged_joint, lm.x, lm.y)
-                self.update()
-            return
-
-        # Hover detection
-        joint = self._hit_joint(px, py)
-        if joint != self._hovered_joint:
-            self._hovered_joint = joint
-            if joint is not None:
-                self.setCursor(QCursor(Qt.OpenHandCursor))
-            else:
-                self.setCursor(QCursor(Qt.ArrowCursor))
-            self.update()
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.LeftButton and self._dragged_joint is not None:
-            self._dragged_joint = None
-            # Re-check hover
-            joint = self._hit_joint(event.position().x(), event.position().y())
-            self._hovered_joint = joint
-            if joint is not None:
-                self.setCursor(QCursor(Qt.OpenHandCursor))
-            else:
-                self.setCursor(QCursor(Qt.ArrowCursor))
-            self.update()
-            return
-        super().mouseReleaseEvent(event)
-
-    def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
-        """Double-click on background exits edit mode."""
-        if self._edit_mode:
-            joint = self._hit_joint(event.position().x(), event.position().y())
-            if joint is None:
-                self.exit_edit_mode()
-                return
-        super().mouseDoubleClickEvent(event)
-
     # -- painting ------------------------------------------------------------
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -250,7 +87,7 @@ class SkeletonView(QWidget):
         # Dark background
         painter.fillRect(self.rect(), self._BG_COLOR)
 
-        lm = self._active_landmarks()
+        lm = self._landmarks
         if not lm:
             painter.end()
             return
@@ -260,13 +97,11 @@ class SkeletonView(QWidget):
 
         if self._skeleton_visible:
             self._draw_skeleton(painter, lm, w, h)
+            if self._pose_result is not None:
+                self._draw_angle_arcs(painter, lm, w, h, self._pose_result)
 
         if self._com_visible:
             self._draw_com_marker(painter, lm, w, h)
-
-        # Edit mode indicator
-        if self._edit_mode:
-            self._draw_edit_indicator(painter)
 
         painter.end()
 
@@ -285,89 +120,83 @@ class SkeletonView(QWidget):
                     )
 
         # Joint dots
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(255, 255, 0))
         for idx, lm in enumerate(landmarks):
             if lm.visibility <= 0.5:
                 continue
             if idx not in _SKELETON_JOINT_INDICES:
                 continue
-
             x = int(lm.x * w)
             y = int(lm.y * h)
+            painter.drawEllipse(x - 3, y - 3, 6, 6)
 
-            is_dragged = (idx == self._dragged_joint)
-            is_hovered = (idx == self._hovered_joint and not is_dragged)
-
-            if is_dragged:
-                # Dragged joint: larger, red with white outline
-                painter.setPen(QPen(QColor(255, 255, 255), 2))
-                painter.setBrush(QColor(255, 60, 60))
-                painter.drawEllipse(x - 6, y - 6, 12, 12)
-                # Draw joint name label
-                self._draw_joint_label(painter, idx, x, y)
-            elif is_hovered:
-                # Hovered joint: cyan outline ring
-                painter.setPen(QPen(QColor(0, 220, 255), 2))
-                painter.setBrush(QColor(255, 255, 0))
-                painter.drawEllipse(x - 5, y - 5, 10, 10)
-                # Draw joint name label
-                self._draw_joint_label(painter, idx, x, y)
-            else:
-                # Normal joint dot
-                painter.setPen(Qt.NoPen)
-                painter.setBrush(QColor(255, 255, 0))
-                painter.drawEllipse(x - 3, y - 3, 6, 6)
-
-    def _draw_joint_label(self, painter: QPainter, idx: int, x: int, y: int) -> None:
-        """Draw the joint name near the joint position."""
-        if idx >= len(_LANDMARK_NAMES):
-            return
-        name = _LANDMARK_NAMES[idx]
-
+    def _draw_angle_arcs(self, painter: QPainter, landmarks, w: int, h: int,
+                         pose_result) -> None:
+        """Draw angle arcs and numeric labels at elbow and wrist joints."""
         font = QFont("Monospace", 8)
         font.setStyleHint(QFont.TypeWriter)
-        painter.setFont(font)
-
-        # Semi-transparent background for readability
-        fm = painter.fontMetrics()
-        text_w = fm.horizontalAdvance(name)
-        text_h = fm.height()
-        label_x = x + 10
-        label_y = y - 10
-
-        # Keep label inside widget bounds
-        if label_x + text_w + 4 > self.width():
-            label_x = x - text_w - 14
-        if label_y - text_h < 0:
-            label_y = y + text_h + 6
-
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(0, 0, 0, 180))
-        painter.drawRoundedRect(label_x - 2, label_y - text_h, text_w + 4, text_h + 2, 3, 3)
-
-        painter.setPen(QColor(255, 255, 255))
-        painter.drawText(label_x, label_y, name)
-
-    def _draw_edit_indicator(self, painter: QPainter) -> None:
-        """Show a small 'EDIT' badge in the top-right corner."""
-        font = QFont("Monospace", 8)
         font.setBold(True)
-        font.setStyleHint(QFont.TypeWriter)
-        painter.setFont(font)
 
-        text = "EDIT  dbl-click to exit"
-        fm = painter.fontMetrics()
-        tw = fm.horizontalAdvance(text)
-        th = fm.height()
-        margin = 6
-        rx = self.width() - tw - margin - 8
-        ry = margin
+        for vertex_idx, arm_a_idx, arm_b_idx, field, color in _ANGLE_JOINTS:
+            angle_deg = getattr(pose_result, field, None)
+            if angle_deg is None:
+                continue
 
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(200, 60, 60, 200))
-        painter.drawRoundedRect(rx - 4, ry, tw + 8, th + 4, 4, 4)
+            # All three landmarks must be visible
+            if (vertex_idx >= len(landmarks) or arm_a_idx >= len(landmarks)
+                    or arm_b_idx >= len(landmarks)):
+                continue
+            v = landmarks[vertex_idx]
+            a = landmarks[arm_a_idx]
+            b = landmarks[arm_b_idx]
+            if v.visibility <= 0.5 or a.visibility <= 0.5 or b.visibility <= 0.5:
+                continue
 
-        painter.setPen(QColor(255, 255, 255))
-        painter.drawText(rx, ry + th, text)
+            vx, vy = v.x * w, v.y * h
+            ax, ay = a.x * w, a.y * h
+            bx, by = b.x * w, b.y * h
+
+            # Compute start angle and span for the arc
+            angle_a = math.degrees(math.atan2(-(ay - vy), ax - vx))
+            angle_b = math.degrees(math.atan2(-(by - vy), bx - vx))
+
+            # Ensure we draw the smaller arc
+            span = angle_b - angle_a
+            while span > 180:
+                span -= 360
+            while span < -180:
+                span += 360
+
+            # Draw the arc
+            pen = QPen(color, 2)
+            painter.setPen(pen)
+            painter.setBrush(Qt.NoBrush)
+            rect = QRectF(vx - _ARC_RADIUS, vy - _ARC_RADIUS,
+                          _ARC_RADIUS * 2, _ARC_RADIUS * 2)
+            # Qt draws arcs in 1/16th degree units, counter-clockwise
+            painter.drawArc(rect, int(angle_a * 16), int(span * 16))
+
+            # Draw numeric label offset from the joint
+            label = f"{angle_deg:.0f}\u00b0"
+            painter.setFont(font)
+            fm = painter.fontMetrics()
+            tw = fm.horizontalAdvance(label)
+            th = fm.height()
+
+            # Position label along the bisector of the arc
+            bisect_angle = math.radians(angle_a + span / 2)
+            label_dist = _ARC_RADIUS + 10
+            lx = vx + label_dist * math.cos(bisect_angle) - tw / 2
+            ly = vy - label_dist * math.sin(bisect_angle) + th / 4
+
+            # Background pill for readability
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(0, 0, 0, 180))
+            painter.drawRoundedRect(QRectF(lx - 2, ly - th + 2, tw + 4, th), 3, 3)
+
+            painter.setPen(color)
+            painter.drawText(QPointF(lx, ly), label)
 
     def _draw_com_marker(self, painter: QPainter, landmarks, w: int, h: int) -> None:
         if not landmarks or len(landmarks) < 33:

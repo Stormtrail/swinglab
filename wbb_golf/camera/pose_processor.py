@@ -11,6 +11,12 @@ from wbb_golf.camera.com_estimator import CoMEstimator
 # MediaPipe Pose landmark indices
 LEFT_SHOULDER = 11
 RIGHT_SHOULDER = 12
+LEFT_ELBOW = 13
+RIGHT_ELBOW = 14
+LEFT_WRIST = 15
+RIGHT_WRIST = 16
+LEFT_INDEX = 19
+RIGHT_INDEX = 20
 LEFT_HIP = 23
 RIGHT_HIP = 24
 
@@ -37,6 +43,29 @@ class GolfPoseResult:
     # Pelvis tilt (left-hip vs right-hip height/depth difference)
     pelvis_forward_bend_deg: float = 0.0  # sagittal: avg hip Y vs Z tilt
     pelvis_side_bend_deg: float = 0.0     # frontal: left hip higher = negative
+
+    # Limb joint angles (elbow flexion + wrist angle)
+    left_elbow_angle_deg: float | None = None   # shoulder-elbow-wrist
+    right_elbow_angle_deg: float | None = None
+    left_wrist_angle_deg: float | None = None   # elbow-wrist-index
+    right_wrist_angle_deg: float | None = None
+
+
+def _three_point_angle(a, b, c) -> float | None:
+    """Compute the angle at point *b* formed by points a-b-c (in degrees).
+
+    Returns None if any vector has zero length (landmarks overlapping).
+    Uses world landmarks (x, y, z).
+    """
+    ba_x, ba_y, ba_z = a.x - b.x, a.y - b.y, a.z - b.z
+    bc_x, bc_y, bc_z = c.x - b.x, c.y - b.y, c.z - b.z
+    dot = ba_x * bc_x + ba_y * bc_y + ba_z * bc_z
+    mag_ba = math.sqrt(ba_x**2 + ba_y**2 + ba_z**2)
+    mag_bc = math.sqrt(bc_x**2 + bc_y**2 + bc_z**2)
+    if mag_ba < 1e-9 or mag_bc < 1e-9:
+        return None
+    cos_angle = max(-1.0, min(1.0, dot / (mag_ba * mag_bc)))
+    return math.degrees(math.acos(cos_angle))
 
 
 class PoseProcessor:
@@ -129,6 +158,23 @@ class PoseProcessor:
         # hip_dy > 0 means right hip is lower (Y points down in MediaPipe).
         pelvis_side = math.degrees(math.atan2(hip_dy, abs(hip_dx))) if (hip_dx != 0 or hip_dy != 0) else 0.0
 
+        # --- Limb joint angles ---
+        left_elbow_angle = None
+        right_elbow_angle = None
+        left_wrist_angle = None
+        right_wrist_angle = None
+        try:
+            left_elbow_angle = _three_point_angle(
+                wl[LEFT_SHOULDER], wl[LEFT_ELBOW], wl[LEFT_WRIST])
+            right_elbow_angle = _three_point_angle(
+                wl[RIGHT_SHOULDER], wl[RIGHT_ELBOW], wl[RIGHT_WRIST])
+            left_wrist_angle = _three_point_angle(
+                wl[LEFT_ELBOW], wl[LEFT_WRIST], wl[LEFT_INDEX])
+            right_wrist_angle = _three_point_angle(
+                wl[RIGHT_ELBOW], wl[RIGHT_WRIST], wl[RIGHT_INDEX])
+        except (IndexError, TypeError):
+            pass
+
         result = GolfPoseResult(
             hip_rotation_deg=hip_rot,
             shoulder_rotation_deg=shoulder_rot,
@@ -139,6 +185,10 @@ class PoseProcessor:
             torso_side_bend_deg=torso_side,
             pelvis_forward_bend_deg=pelvis_forward,
             pelvis_side_bend_deg=pelvis_side,
+            left_elbow_angle_deg=left_elbow_angle,
+            right_elbow_angle_deg=right_elbow_angle,
+            left_wrist_angle_deg=left_wrist_angle,
+            right_wrist_angle_deg=right_wrist_angle,
         )
 
         com = self._com.estimate(wl)

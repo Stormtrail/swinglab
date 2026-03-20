@@ -366,6 +366,15 @@ class CameraTabWidget(QWidget):
         ]
         if result.com_sway_mm is not None:
             lines.append(f"CoM Sway:     {result.com_sway_mm:+6.1f} mm")
+        # Arm / wrist angles
+        if getattr(result, "left_elbow_angle_deg", None) is not None:
+            lines.append(f"L Elbow:      {result.left_elbow_angle_deg:6.1f}\u00b0")
+        if getattr(result, "right_elbow_angle_deg", None) is not None:
+            lines.append(f"R Elbow:      {result.right_elbow_angle_deg:6.1f}\u00b0")
+        if getattr(result, "left_wrist_angle_deg", None) is not None:
+            lines.append(f"L Wrist:      {result.left_wrist_angle_deg:6.1f}\u00b0")
+        if getattr(result, "right_wrist_angle_deg", None) is not None:
+            lines.append(f"R Wrist:      {result.right_wrist_angle_deg:6.1f}\u00b0")
 
         font = QFont("Monospace", 10)
         font.setStyleHint(QFont.TypeWriter)
