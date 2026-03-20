@@ -162,8 +162,8 @@ class CameraTabWidget(QWidget):
             return
         frame_bgr = np.ascontiguousarray(frame_bgr)
         h, w = frame_bgr.shape[:2]
-        rgb = frame_bgr[:, :, ::-1].copy()
-        qimg = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
+        # Use BGR888 directly to avoid an expensive BGR→RGB copy per frame
+        qimg = QImage(frame_bgr.data, w, h, 3 * w, QImage.Format_BGR888).copy()
         pixmap = QPixmap.fromImage(qimg)
 
         if self._trail_visible and landmarks:

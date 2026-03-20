@@ -104,12 +104,13 @@ class VideoCanvas(QWidget):
             painter.end()
             return
 
-        # Draw the video frame centered and aspect-preserved
+        # Draw the video frame centered and aspect-preserved.
+        # Use drawPixmap with target rect instead of creating a scaled copy;
+        # this avoids a per-frame QPixmap allocation and lets Qt's paint
+        # engine handle the scaling (often hardware-accelerated).
         rx, ry, rw, rh = self._video_rect()
         if rw > 0 and rh > 0:
-            scaled = self._pixmap.scaled(rw, rh, Qt.KeepAspectRatio,
-                                         Qt.SmoothTransformation)
-            painter.drawPixmap(rx, ry, scaled)
+            painter.drawPixmap(rx, ry, rw, rh, self._pixmap)
 
         # Draw committed annotations
         for ann in self._store.annotations:

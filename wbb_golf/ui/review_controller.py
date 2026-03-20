@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,6 +39,13 @@ class ReviewController(QObject):
         self._speed = 1.0
         self._playing = False
         self._source: str = ""  # "buffers" or "files"
+
+        # Time-based playback: track wall-clock start to skip frames when behind
+        self._play_start_time: float = 0.0
+        self._play_start_frame: int = 0
+
+        # File-backed: track expected next frame to avoid expensive seeks
+        self._file_next_frame: dict[str, int] = {}
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._on_timer)
@@ -92,6 +100,7 @@ class ReviewController(QObject):
                     self._fps = detected_fps
         self._total_frames = max_frames
         self._current_frame = 0
+        self._file_next_frame.clear()
         self._emit_current()
 
     # -- transport controls ---------------------------------------------------
@@ -100,6 +109,8 @@ class ReviewController(QObject):
         if self._total_frames == 0:
             return
         self._playing = True
+        self._play_start_time = time.monotonic()
+        self._play_start_frame = self._current_frame
         interval = max(1, int(1000.0 / (self._fps * self._speed)))
         self._timer.start(interval)
 
@@ -116,6 +127,10 @@ class ReviewController(QObject):
     def seek(self, frame_index: int) -> None:
         """Jump to an arbitrary frame (clamped to valid range)."""
         self._current_frame = max(0, min(frame_index, self._total_frames - 1))
+        if self._playing:
+            # Re-anchor time base so frame skipping stays in sync
+            self._play_start_time = time.monotonic()
+            self._play_start_frame = self._current_frame
         self._emit_current()
 
     def step_forward(self) -> None:
@@ -129,6 +144,10 @@ class ReviewController(QObject):
             self._emit_current()
 
     def set_speed(self, speed: float) -> None:
+        if self._playing:
+            # Re-anchor time base before changing speed
+            self._play_start_time = time.monotonic()
+            self._play_start_frame = self._current_frame
         self._speed = max(0.1, speed)
         if self._playing:
             self._timer.setInterval(max(1, int(1000.0 / (self._fps * self._speed))))
@@ -143,6 +162,7 @@ class ReviewController(QObject):
             cap.release()
         self._captures.clear()
         self._buffers.clear()
+        self._file_next_frame.clear()
         self._total_frames = 0
         self._current_frame = 0
         self._source = ""
@@ -168,12 +188,21 @@ class ReviewController(QObject):
     # -- internals ------------------------------------------------------------
 
     def _on_timer(self) -> None:
-        if self._current_frame >= self._total_frames - 1:
+        # Time-based advancement: compute target frame from wall-clock elapsed
+        elapsed = time.monotonic() - self._play_start_time
+        target = self._play_start_frame + int(elapsed * self._fps * self._speed)
+        target = min(target, self._total_frames - 1)
+
+        if target >= self._total_frames - 1:
+            self._current_frame = self._total_frames - 1
+            self._emit_current()
             self.pause()
             self.playback_finished.emit()
             return
-        self._current_frame += 1
-        self._emit_current()
+
+        if target > self._current_frame:
+            self._current_frame = target
+            self._emit_current()
 
     def _emit_current(self) -> None:
         frames: list[ReviewFrame] = []
@@ -193,15 +222,25 @@ class ReviewController(QObject):
         elif self._source == "files":
             import cv2
             for cam_id, cap in self._captures.items():
-                cap.set(cv2.CAP_PROP_POS_FRAMES, self._current_frame)
+                # Only seek when not at the expected sequential position;
+                # sequential cap.read() is far cheaper than seek+read for
+                # compressed video (H.264) where seek decodes from the
+                # nearest keyframe.
+                expected = self._file_next_frame.get(cam_id, -1)
+                if self._current_frame != expected:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, self._current_frame)
                 ok, frame = cap.read()
                 if ok:
+                    self._file_next_frame[cam_id] = self._current_frame + 1
                     frames.append(ReviewFrame(
                         camera_id=cam_id,
                         image=frame,
                         landmarks=None,
                         world_landmarks=None,
                     ))
+                else:
+                    # Read failed — force re-seek next time
+                    self._file_next_frame[cam_id] = -1
 
         self.frame_changed.emit(frames)
         self.position_changed.emit(self._current_frame, self._total_frames)
