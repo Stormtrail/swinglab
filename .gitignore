@@ -14,3 +14,7 @@ venv/
 /data/
 !wbb_golf/coach/data/
 *.bkup
+
+# Dolt database files (added by bd init)
+.dolt/
+*.db
