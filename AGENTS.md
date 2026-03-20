@@ -104,6 +104,26 @@ Example footer for an investigation comment:
 _Agent: claude_
 ```
 
+### Progress updates (REQUIRED)
+
+Post brief status comments to the Linear issue at key milestones so the human can
+track progress without checking Gas Town. Use the issue UUID for `commentCreate`.
+
+| When | Comment to post |
+|------|----------------|
+| Starting work | `⚙️ Started: <stage> _Agent: <model>_` |
+| Tests passing, about to submit | `✅ All tests passing. Submitting to merge queue. _Agent: <model>_` |
+| MR submitted | `📦 MR submitted to refinery, awaiting merge. _Agent: <model>_` |
+| Investigation/review posted | (covered by the `## Investigation` / `## Code Review` comment itself) |
+
+For **investigate** and **code-review** stages (no code changes), post:
+- `⚙️ Started: <stage>` at the beginning
+- Then the `## Investigation` or `## Code Review` comment when done
+
+For **implement** stages, post all three milestones above.
+
+Keep these short — they're status signals, not reports.
+
 ### Stage: investigate
 
 **Goal:** Understand the problem. Post findings. Do NOT write code.
