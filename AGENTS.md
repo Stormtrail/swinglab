@@ -131,13 +131,20 @@ For **implement** stages, post all three milestones above.
 
 Keep these short — they're status signals, not reports.
 
-### 🚨 HARD RULE: Human Review is a gate you CANNOT bypass
+### 🚨 HARD RULE: Do NOT change Linear issue status
 
-**NEVER move a Linear issue past Human Review.** The furthest you can move an issue
-is INTO Human Review. Only the human moves issues to Gate Approved. Only the human
-decides when work advances to the next stage.
+**Polecats MUST NOT change Linear issue status. EVER.**
+The sync timer handles ALL status transitions. You only post comments.
 
-**NEVER move an issue to Done, Gate Approved, or any state beyond Human Review.**
+**FORBIDDEN Linear mutations:**
+- `issueUpdate` with `stateId` — DO NOT call this
+- Moving to Human Review — the sync timer does this
+- Moving to In Progress — the sync timer does this
+- Moving to Done — the refinery does this
+
+**What you CAN do:**
+- Post comments via `commentCreate` — this is your only allowed Linear mutation
+
 **NEVER skip stages.** If you are assigned `investigate`, you investigate ONLY.
 You do not also implement. You do not also merge. One stage per assignment.
 
@@ -170,9 +177,10 @@ Violations of this rule waste human time and break the pipeline.
    - Risks or open questions
    - Proposed approach (3-5 bullets)
    - If claiming "already fixed": include the exact code snippet proving it
-6. Move the issue to **Human Review** via curl (state ID: `094a475f-9bd0-489d-9667-5b25299bd6dc`).
-7. Update the bead: `bd update <bead-id> --notes "Investigation posted to Linear"`
-8. Exit: `gt done --status DEFERRED` (no code to merge — investigation only)
+6. Update the bead: `bd update <bead-id> --notes "Investigation posted to Linear"`
+7. Exit: `gt done --status DEFERRED` (no code to merge — investigation only)
+
+**Do NOT move the Linear issue status.** The sync timer moves it to Human Review.
 
 **If you write code, create branches, or submit to the merge queue during an
 investigate stage, you have failed your assignment.** The human will reject
@@ -202,8 +210,9 @@ post your findings, and exit. The merge happens later after human approval.
    - Files modified
    - Test results
    - Branch name
-7. Move the issue to **Human Review** via curl (state ID: `094a475f-9bd0-489d-9667-5b25299bd6dc`).
-8. Exit: `gt done --status DEFERRED` (human reviews before merge)
+7. Exit: `gt done --status DEFERRED` (human reviews before merge)
+
+**Do NOT move the Linear issue status.** The sync timer moves it to Human Review.
 
 **FORBIDDEN:**
 - `gt done` without `--status DEFERRED`
@@ -229,8 +238,9 @@ post your findings, and exit. The merge happens later after human approval.
 3. Evaluate: correctness, quality, safety, tests, performance.
 4. Run tests yourself: `python -m pytest tests/ -v`
 5. Post a comment on the Linear issue via curl: `## Code Review` with findings.
-6. Move the issue to **Human Review** via curl (state ID: `094a475f-9bd0-489d-9667-5b25299bd6dc`).
-7. Exit: `gt done --status DEFERRED` (no code to merge — review only)
+6. Exit: `gt done --status DEFERRED` (no code to merge — review only)
+
+**Do NOT move the Linear issue status.** The sync timer moves it to Human Review.
 
 **If you write code, create branches, or submit to the merge queue during a
 code-review stage, you have failed your assignment.**
