@@ -9,7 +9,7 @@ CONFIG_DIR = Path.home() / ".config" / "shanktuary"
 CONFIG_FILE = CONFIG_DIR / "tile_config.json"
 
 DEFAULT_TILES: list[str] = [
-    "total_kg", "balance_lr", "phase", "cop_speed",
+    "force_bw", "balance_lr", "phase", "cop_speed",
     "torque_nm", "compression",
     "ball_speed", "ball_spin", "club_speed",
 ]

@@ -8,7 +8,7 @@ from . import theme
 
 
 class WeightBarsWidget(QWidget):
-    """Displays 4-corner weights, L/R/F/B percentages, total kg, swing phase,
+    """Displays 4-corner weights, L/R/F/B percentages, force %BW, swing phase,
     balance-point speed, and stance width."""
 
     def __init__(self, parent=None):
@@ -30,8 +30,8 @@ class WeightBarsWidget(QWidget):
 
         layout.addSpacing(4)
 
-        # Total weight
-        self._total_label = QLabel("Total: -- kg")
+        # Total weight (shows %BW when calibrated, raw kg as fallback)
+        self._total_label = QLabel("Total: --%")
         layout.addWidget(self._total_label)
 
         # Swing phase
@@ -141,9 +141,9 @@ class WeightBarsWidget(QWidget):
         foot_label = QLabel("Per-Foot Pressure")
         layout.addWidget(foot_label)
 
-        # Left foot: weight + front/back bar
+        # Left foot: percentage + front/back bar
         left_foot_row = QHBoxLayout()
-        self._left_foot_label = QLabel("Left: -- kg")
+        self._left_foot_label = QLabel("Left: --%")
         self._left_foot_label.setFixedWidth(100)
         self._left_foot_label.setStyleSheet("color: #66aaff;")
         self._left_foot_front_label = QLabel("F: --")
@@ -164,9 +164,9 @@ class WeightBarsWidget(QWidget):
         left_foot_row.addWidget(self._left_foot_back_label)
         layout.addLayout(left_foot_row)
 
-        # Right foot: weight + front/back bar
+        # Right foot: percentage + front/back bar
         right_foot_row = QHBoxLayout()
-        self._right_foot_label = QLabel("Right: -- kg")
+        self._right_foot_label = QLabel("Right: --%")
         self._right_foot_label.setFixedWidth(100)
         self._right_foot_label.setStyleSheet("color: #ff6666;")
         self._right_foot_front_label = QLabel("F: --")
@@ -240,7 +240,10 @@ class WeightBarsWidget(QWidget):
 
     def update_data(self, sample: CoPSample) -> None:
         """Update all readouts from a single CoPSample."""
-        self._total_label.setText(f"Total: {sample.total_kg:.1f} kg")
+        if sample.force_bw > 0:
+            self._total_label.setText(f"Force: {sample.force_bw * 100:.0f}% BW")
+        else:
+            self._total_label.setText("Force: --% BW")
 
         self._left_label.setText(f"L: {sample.pct_left:.0f}%")
         self._right_label.setText(f"R: {sample.pct_right:.0f}%")
@@ -265,13 +268,13 @@ class WeightBarsWidget(QWidget):
             lbl.setText(f"{name}: {val:.1f}")
             bar.setValue(int(100 * val / max_val))
 
-        # Per-foot pressure
-        self._left_foot_label.setText(f"Left: {sample.left_kg:.1f} kg")
+        # Per-foot pressure (percentage of total force)
+        self._left_foot_label.setText(f"Left: {sample.pct_left:.0f}%")
         self._left_foot_front_label.setText(f"F: {sample.left_pct_front:.0f}%")
         self._left_foot_back_label.setText(f"B: {sample.left_pct_back:.0f}%")
         self._left_foot_bar.setValue(int(sample.left_pct_front))
 
-        self._right_foot_label.setText(f"Right: {sample.right_kg:.1f} kg")
+        self._right_foot_label.setText(f"Right: {sample.pct_right:.0f}%")
         self._right_foot_front_label.setText(f"F: {sample.right_pct_front:.0f}%")
         self._right_foot_back_label.setText(f"B: {sample.right_pct_back:.0f}%")
         self._right_foot_bar.setValue(int(sample.right_pct_front))

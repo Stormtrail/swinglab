@@ -109,7 +109,7 @@ def run_demo() -> None:
                 "cop_speed": round(cop_speed, 0),
                 "torque_nm": round(torque, 1),
                 "compression": round(compression, 2),
-                "force_bw": round(total_kg / base_weight, 2),
+                "force_bw": round(total_kg / base_weight * 100, 0),
                 "bodyweight_kg": base_weight,
                 "left_kg": round(total_kg * pct_left / 100, 1),
                 "right_kg": round(total_kg * pct_right / 100, 1),

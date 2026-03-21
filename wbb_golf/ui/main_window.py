@@ -745,7 +745,7 @@ class MainWindow(QMainWindow):
                 comp_angle=compression_result.angle_deg,
             )
         if self._bw_norm.is_calibrated:
-            values["force_bw"] = sample.force_bw
+            values["force_bw"] = sample.force_bw * 100
             values["bodyweight_kg"] = self._bw_norm.bodyweight_kg
         if self._cop_stability.sample_count > 10:
             values["rms_sway"] = self._cop_stability.rms_sway_mm

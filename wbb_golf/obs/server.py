@@ -44,7 +44,7 @@ METRIC_CATALOG = [
     ("cop_speed", "CoP Speed", "Force Plate"),
     ("torque_nm", "Torque (Nm)", "Force Plate"),
     ("compression", "Compression", "Force Plate"),
-    ("force_bw", "Force (BW)", "Force Plate"),
+    ("force_bw", "Force (%BW)", "Force Plate"),
     ("left_kg", "Left (kg)", "Force Plate"),
     ("right_kg", "Right (kg)", "Force Plate"),
     ("rms_sway", "RMS Sway", "Force Plate"),
@@ -75,8 +75,8 @@ METRIC_CATALOG = [
 
 # Default visible set
 DEFAULT_VISIBLE = {
-    "phase", "total_kg", "balance", "cop_viz", "cop_speed",
-    "torque_nm", "compression", "force_bw",
+    "phase", "force_bw", "balance", "cop_viz", "cop_speed",
+    "torque_nm", "compression",
     "heatmap", "force_trace", "balance_trace", "skeleton",
     "ball_speed", "ball_spin", "ball_vla",
     "club_speed", "club_path", "club_face",
