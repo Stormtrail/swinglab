@@ -37,6 +37,13 @@ MCP SSE transport hangs indefinitely and will waste your entire session.
 LINEAR_KEY=$(grep LINEAR_API_KEY /home/shreen/gt/swinglab-discord-bot/.env | cut -d= -f2)
 ```
 
+**⚠️ CRITICAL: Updating Linear is MANDATORY before exiting.**
+You MUST post your stage comment AND move the issue to Human Review before running
+`gt done`. If the curl call fails, **retry up to 3 times with a 5-second delay**.
+Do NOT exit without confirming the Linear update succeeded (check for `"success": true`
+in the response). If all retries fail, persist your findings to the bead notes so
+the sync timer can recover.
+
 **Read an issue:**
 ```bash
 curl -s --max-time 15 -X POST https://api.linear.app/graphql \
