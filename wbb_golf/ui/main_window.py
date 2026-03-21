@@ -126,6 +126,9 @@ class MainWindow(QMainWindow):
         self._camera_active: bool = False
         self._nova_active: bool = False
 
+        # Review/playback guard — suppresses live camera frames during review
+        self._in_review: bool = False
+
         # OBS overlay server
         self._obs: OBSOverlayServer | None = None
         if _OBS_AVAILABLE:
@@ -558,6 +561,7 @@ class MainWindow(QMainWindow):
         self._weight_bars.set_calibration_instruction(self._stance_calib.instruction)
 
     def _start_playback(self, path: str) -> None:
+        self._in_review = True
         if self._backend and self._backend.is_open:
             self._backend.close()
             self._backend = None
@@ -627,6 +631,7 @@ class MainWindow(QMainWindow):
             if sample is None and self._playback.finished:
                 self._controls.set_status("Playback finished", "gray")
                 self._playback = None
+                self._in_review = False
                 if self._video_reader is not None:
                     self._video_reader.release()
                     self._video_reader = None
@@ -917,6 +922,8 @@ class MainWindow(QMainWindow):
 
     def _on_camera_frame_multi(self, camera_id: str, pose_frame, result) -> None:
         """Route frame to the correct camera tab."""
+        if self._in_review:
+            return
         self._viz_tabs.update_camera(camera_id, pose_frame, result)
         # Push to frame buffer if recording
         landmarks = pose_frame.landmarks if hasattr(pose_frame, 'landmarks') else None
@@ -969,6 +976,7 @@ class MainWindow(QMainWindow):
 
     def _enter_review_from_buffers(self, buffers: dict) -> None:
         """Enter review mode using in-memory frame buffers."""
+        self._in_review = True
         self._review_ctrl = ReviewController(self)
         self._review_ctrl.load_from_buffers(buffers)
         # enter_review creates dual view if needed (even for single camera)
@@ -979,6 +987,7 @@ class MainWindow(QMainWindow):
 
     def _enter_review_from_files(self, video_paths: dict[str, str]) -> None:
         """Enter review mode using MP4 video files."""
+        self._in_review = True
         # Create temporary camera tabs for any missing cameras
         for cam_id in video_paths:
             if self._viz_tabs.get_camera_tab(cam_id) is None:
@@ -1045,6 +1054,7 @@ class MainWindow(QMainWindow):
 
     def _exit_review(self) -> None:
         """Leave review mode. If in recording studio, stay and re-arm for next shot."""
+        self._in_review = False
         if self._review_ctrl is not None:
             self._review_ctrl.release()
             self._review_ctrl = None
