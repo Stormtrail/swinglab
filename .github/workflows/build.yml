@@ -133,3 +133,22 @@ jobs:
           echo "Upload complete. Files in R2:"
           aws s3 ls s3://shanktuary-releases/ \
             --endpoint-url "$R2_ENDPOINT"
+
+      - name: Clean up old releases (keep latest 2)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+        run: |
+          # List all installer files, sort by version, delete all but latest 2
+          aws s3 ls s3://shanktuary-releases/ --endpoint-url "$R2_ENDPOINT" \
+            | grep -oP 'ShanktaurySwingLab-Setup-\S+' \
+            | sort -t'-' -k4 -V -r \
+            | tail -n +3 \
+            | while read -r file; do
+                echo "Deleting old release: $file"
+                aws s3 rm "s3://shanktuary-releases/$file" --endpoint-url "$R2_ENDPOINT"
+              done
+
+          echo "Remaining files:"
+          aws s3 ls s3://shanktuary-releases/ --endpoint-url "$R2_ENDPOINT"
