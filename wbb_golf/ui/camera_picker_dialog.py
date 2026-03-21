@@ -104,7 +104,11 @@ class CameraPickerDialog(QDialog):
         QApplication.processEvents()
 
         from ..camera.enumerate import enumerate_cameras
-        cameras = enumerate_cameras(exclude_indices=self._exclude)
+        try:
+            cameras = enumerate_cameras(exclude_indices=self._exclude)
+        except Exception as exc:
+            self._status.setText(f"Camera scan failed: {exc}")
+            return
 
         self._list.clear()
         if not cameras:

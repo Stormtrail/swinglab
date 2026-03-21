@@ -25,13 +25,23 @@ def _grab_thumbnail(cv2, cap) -> bytes | None:
     """Read up to 3 frames and return a 160x120 JPEG thumbnail, or None."""
     frame = None
     for _ in range(3):
-        ret, f = cap.read()
+        try:
+            ret, f = cap.read()
+        except Exception:
+            break
         if ret and f is not None and f.size > 0:
             frame = f
             break
     if frame is None:
         return None
     try:
+        # Ensure frame is a valid 3-channel image before resize
+        if frame.ndim == 2:
+            frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+        elif frame.ndim == 3 and frame.shape[2] == 4:
+            frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+        elif frame.ndim != 3 or frame.shape[2] != 3:
+            return None
         thumb = cv2.resize(frame, (160, 120), interpolation=cv2.INTER_AREA)
         ok, buf = cv2.imencode(".jpg", thumb, [cv2.IMWRITE_JPEG_QUALITY, 70])
         if ok:
@@ -73,17 +83,24 @@ def enumerate_cameras(max_index: int = 10,
     for idx in range(max_index):
         if idx in skip:
             continue
-        cap = cv2.VideoCapture(idx, cv2.CAP_ANY)
-        if cap.isOpened():
-            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-            thumb = _grab_thumbnail(cv2, cap)
-            label = f"Camera {idx}"
-            log.info("  Found camera %d: %s (%dx%d)", idx, label, w, h)
-            cameras.append(CameraInfo(index=idx, name=label, width=w, height=h, thumbnail=thumb))
-            cap.release()
-        else:
-            cap.release()
+        try:
+            cap = cv2.VideoCapture(idx, cv2.CAP_ANY)
+            if cap.isOpened():
+                w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                thumb = _grab_thumbnail(cv2, cap)
+                label = f"Camera {idx}"
+                log.info("  Found camera %d: %s (%dx%d)", idx, label, w, h)
+                cameras.append(CameraInfo(index=idx, name=label, width=w, height=h, thumbnail=thumb))
+                cap.release()
+            else:
+                cap.release()
+        except Exception as exc:
+            log.warning("  Camera %d: probe failed: %s", idx, exc)
+            try:
+                cap.release()
+            except Exception:
+                pass
 
     log.info("Camera enumeration complete: %d camera(s) found", len(cameras))
     return cameras
@@ -143,18 +160,25 @@ def _enumerate_linux(cv2, max_index: int, skip: set[int]) -> list[CameraInfo]:
         if idx in skip:
             log.info("  Skipping camera %d (already in use)", idx)
             continue
-        cap = cv2.VideoCapture(idx, cv2.CAP_ANY)
-        if cap.isOpened():
-            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-            thumb = _grab_thumbnail(cv2, cap)
-            log.info("  Found camera %d: %s (%dx%d)", idx, dev_name, w, h)
-            cameras.append(CameraInfo(
-                index=idx, name=dev_name, width=w, height=h, thumbnail=thumb,
-            ))
-            cap.release()
-        else:
-            cap.release()
+        try:
+            cap = cv2.VideoCapture(idx, cv2.CAP_ANY)
+            if cap.isOpened():
+                w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                thumb = _grab_thumbnail(cv2, cap)
+                log.info("  Found camera %d: %s (%dx%d)", idx, dev_name, w, h)
+                cameras.append(CameraInfo(
+                    index=idx, name=dev_name, width=w, height=h, thumbnail=thumb,
+                ))
+                cap.release()
+            else:
+                cap.release()
+        except Exception as exc:
+            log.warning("  Camera %d (%s): probe failed: %s", idx, dev_name, exc)
+            try:
+                cap.release()
+            except Exception:
+                pass
 
     log.info("Camera enumeration complete: %d camera(s) found", len(cameras))
     return cameras
@@ -171,42 +195,56 @@ def _enumerate_windows(cv2, max_index: int, skip: set[int]) -> list[CameraInfo]:
         if idx in skip:
             log.info("  Skipping camera %d (already in use)", idx)
             continue
-        cap = cv2.VideoCapture(idx, cv2.CAP_MSMF)
-        if cap.isOpened():
-            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-            thumb = _grab_thumbnail(cv2, cap)
-            label = f"Camera {idx}"
-            log.info("  Found MSMF camera %d: (%dx%d)", idx, w, h)
-            cameras.append(CameraInfo(
-                index=idx, name=label, width=w, height=h,
-                backend=cv2.CAP_MSMF, thumbnail=thumb,
-            ))
-            msmf_indices.add(idx)
-            cap.release()
-        else:
-            cap.release()
+        try:
+            cap = cv2.VideoCapture(idx, cv2.CAP_MSMF)
+            if cap.isOpened():
+                w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                thumb = _grab_thumbnail(cv2, cap)
+                label = f"Camera {idx}"
+                log.info("  Found MSMF camera %d: (%dx%d)", idx, w, h)
+                cameras.append(CameraInfo(
+                    index=idx, name=label, width=w, height=h,
+                    backend=cv2.CAP_MSMF, thumbnail=thumb,
+                ))
+                msmf_indices.add(idx)
+                cap.release()
+            else:
+                cap.release()
+        except Exception as exc:
+            log.warning("  Camera %d: MSMF probe failed: %s", idx, exc)
+            try:
+                cap.release()
+            except Exception:
+                pass
 
     # --- DirectShow pass (for cameras MSMF can't open) ---
     log.info("Checking DirectShow for additional cameras")
     for idx in range(max_index):
         if idx in skip:
             continue
-        cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
-        if cap.isOpened():
-            if idx not in msmf_indices:
-                w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-                h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-                thumb = _grab_thumbnail(cv2, cap)
-                label = f"Camera {idx} (DirectShow)"
-                log.info("  Found DirectShow-only camera %d: (%dx%d)", idx, w, h)
-                cameras.append(CameraInfo(
-                    index=idx, name=label, width=w, height=h,
-                    backend=cv2.CAP_DSHOW, thumbnail=thumb,
-                ))
-            cap.release()
-        else:
-            cap.release()
+        try:
+            cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
+            if cap.isOpened():
+                if idx not in msmf_indices:
+                    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                    thumb = _grab_thumbnail(cv2, cap)
+                    label = f"Camera {idx} (DirectShow)"
+                    log.info("  Found DirectShow-only camera %d: (%dx%d)", idx, w, h)
+                    cameras.append(CameraInfo(
+                        index=idx, name=label, width=w, height=h,
+                        backend=cv2.CAP_DSHOW, thumbnail=thumb,
+                    ))
+                cap.release()
+            else:
+                cap.release()
+        except Exception as exc:
+            log.warning("  Camera %d: DirectShow probe failed: %s", idx, exc)
+            try:
+                cap.release()
+            except Exception:
+                pass
 
     log.info("Camera enumeration complete: %d camera(s) found", len(cameras))
     return cameras

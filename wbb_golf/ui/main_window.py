@@ -804,7 +804,13 @@ class MainWindow(QMainWindow):
                 if slot.device_index is not None:
                     exclude.add(slot.device_index)
 
-        result = self._pick_camera(exclude_indices=exclude)
+        try:
+            result = self._pick_camera(exclude_indices=exclude)
+        except Exception as exc:
+            log.error("Camera picker failed: %s", exc, exc_info=True)
+            self._controls.set_status(f"Camera error: {exc}", "#cc3333")
+            self._camera_active = False
+            return
         if result is None:
             self._camera_active = False
             return
@@ -839,7 +845,12 @@ class MainWindow(QMainWindow):
                 if slot.device_index is not None:
                     exclude.add(slot.device_index)
 
-        result = self._pick_camera(exclude_indices=exclude)
+        try:
+            result = self._pick_camera(exclude_indices=exclude)
+        except Exception as exc:
+            log.error("Camera picker failed: %s", exc, exc_info=True)
+            self._controls.set_status(f"Camera error: {exc}", "#cc3333")
+            return
         if result is None:
             return
 

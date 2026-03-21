@@ -10,11 +10,12 @@ from . import theme
 
 _RESOLUTIONS = [
     (640, 480),
+    (1024, 768),
     (1280, 720),
     (1920, 1080),
 ]
 
-_FPS_OPTIONS = [15.0, 24.0, 30.0, 60.0]
+_FPS_OPTIONS = [15.0, 24.0, 30.0, 60.0, 120.0, 210.0, 240.0]
 
 
 class CameraSettingsDialog(QDialog):

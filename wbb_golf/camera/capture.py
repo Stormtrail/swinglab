@@ -232,7 +232,14 @@ class CameraCaptureThread(QThread):
         try:
             while self._running:
                 t0 = time.monotonic()
-                ok, frame = cap.read()
+                try:
+                    ok, frame = cap.read()
+                except Exception as exc:
+                    log.error("Camera %s: cap.read() raised: %s",
+                              self._device_index, exc)
+                    self.error.emit(
+                        f"Camera {self._device_index} read error: {exc}")
+                    break
                 if not ok:
                     consecutive_failures += 1
                     if consecutive_failures == 1:
@@ -276,28 +283,45 @@ class CameraCaptureThread(QThread):
                         log.warning("Camera %s: failed to save debug frame: %s",
                                     self._device_index, exc)
 
+                # Validate frame before processing
+                if frame is None or frame.size == 0:
+                    continue
+
                 # Normalise to 3-channel contiguous BGR regardless of codec
-                if frame.ndim == 2:
-                    # Greyscale (e.g. IR camera) → BGR
-                    frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
-                elif frame.ndim == 3 and frame.shape[2] == 4:
-                    # BGRA → BGR
-                    frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
-                if not frame.flags["C_CONTIGUOUS"]:
-                    frame = np.ascontiguousarray(frame)
+                try:
+                    if frame.ndim == 2:
+                        # Greyscale (e.g. IR camera) → BGR
+                        frame = cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR)
+                    elif frame.ndim == 3 and frame.shape[2] == 4:
+                        # BGRA → BGR
+                        frame = cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+                    elif frame.ndim != 3 or frame.shape[2] != 3:
+                        log.warning("Camera %s: unexpected frame shape %s, skipping",
+                                    self._device_index, frame.shape)
+                        continue
+                    if not frame.flags["C_CONTIGUOUS"]:
+                        frame = np.ascontiguousarray(frame)
+                except Exception as exc:
+                    log.warning("Camera %s: frame normalisation failed: %s",
+                                self._device_index, exc)
+                    continue
 
                 frame_ts_ms += int(interval * 1000)
 
                 landmarks = None
                 world_landmarks = None
                 if self._pose_enabled and landmarker is not None:
-                    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-                    result = landmarker.detect_for_video(mp_image, frame_ts_ms)
-                    if result.pose_landmarks:
-                        landmarks = result.pose_landmarks[0]
-                    if result.pose_world_landmarks:
-                        world_landmarks = result.pose_world_landmarks[0]
+                    try:
+                        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+                        result = landmarker.detect_for_video(mp_image, frame_ts_ms)
+                        if result.pose_landmarks:
+                            landmarks = result.pose_landmarks[0]
+                        if result.pose_world_landmarks:
+                            world_landmarks = result.pose_world_landmarks[0]
+                    except Exception as exc:
+                        log.warning("Camera %s: pose detection failed: %s",
+                                    self._device_index, exc)
 
                 pf = PoseFrame(
                     image=frame.copy(),
@@ -311,6 +335,10 @@ class CameraCaptureThread(QThread):
                 sleep_time = interval - elapsed
                 if sleep_time > 0:
                     time.sleep(sleep_time)
+        except Exception as exc:
+            log.error("Camera %s: capture loop crashed: %s",
+                      self._device_index, exc, exc_info=True)
+            self.error.emit(f"Camera {self._device_index} error: {exc}")
         finally:
             if landmarker is not None:
                 landmarker.close()
