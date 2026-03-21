@@ -1,14 +1,16 @@
-"""Settings dialog for the Swing Coach — user profile and LLM configuration."""
+"""Settings dialog for the Swing Coach — player profiles and LLM configuration."""
 
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QComboBox, QSpinBox, QGroupBox, QPushButton, QCheckBox,
+    QInputDialog, QMessageBox,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 
 from ..coach.analyzer import SwingAnalyzer
+from ..coach.profiles import ProfileStore, PlayerProfile
 
 
 # Pre-configured LLM providers
@@ -22,26 +24,60 @@ _PROVIDERS = [
 
 
 class CoachSettingsDialog(QDialog):
-    """Configure user profile and LLM settings for the Swing Coach."""
+    """Configure player profiles and LLM settings for the Swing Coach."""
 
-    def __init__(self, analyzer: SwingAnalyzer, parent=None) -> None:
+    profile_changed = Signal(object)  # PlayerProfile
+
+    def __init__(self, analyzer: SwingAnalyzer, profile_store: ProfileStore,
+                 parent=None) -> None:
         super().__init__(parent)
         self._analyzer = analyzer
+        self._store = profile_store
         self.setWindowTitle("Swing Coach Settings")
-        self.setMinimumWidth(400)
+        self.setMinimumWidth(420)
 
         layout = QVBoxLayout(self)
 
-        # --- Profile Group ---
-        profile_group = QGroupBox("Golfer Profile")
+        # --- Profile Selector Group ---
+        profile_group = QGroupBox("Player Profile")
         profile_layout = QVBoxLayout(profile_group)
+
+        # Profile picker row
+        picker_row = QHBoxLayout()
+        picker_row.addWidget(QLabel("Player:"))
+        self._profile_combo = QComboBox()
+        self._profile_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self._profile_combo.setMinimumWidth(140)
+        self._profile_combo.currentIndexChanged.connect(self._on_profile_selected)
+        picker_row.addWidget(self._profile_combo, stretch=1)
+
+        new_btn = QPushButton("+")
+        new_btn.setFixedSize(28, 28)
+        new_btn.setToolTip("New player profile")
+        new_btn.clicked.connect(self._on_new_profile)
+        picker_row.addWidget(new_btn)
+
+        self._del_btn = QPushButton("\u2212")  # minus sign
+        self._del_btn.setFixedSize(28, 28)
+        self._del_btn.setToolTip("Delete this profile")
+        self._del_btn.clicked.connect(self._on_delete_profile)
+        picker_row.addWidget(self._del_btn)
+
+        profile_layout.addLayout(picker_row)
+
+        # Name
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Name:"))
+        self._name = QLineEdit()
+        self._name.setPlaceholderText("Player name")
+        row.addWidget(self._name)
+        profile_layout.addLayout(row)
 
         # Gender
         row = QHBoxLayout()
         row.addWidget(QLabel("Gender:"))
         self._gender = QComboBox()
         self._gender.addItems(["male", "female"])
-        self._gender.setCurrentText(analyzer.gender)
         row.addWidget(self._gender)
         profile_layout.addLayout(row)
 
@@ -50,7 +86,6 @@ class CoachSettingsDialog(QDialog):
         row.addWidget(QLabel("Handicap:"))
         self._handicap = QSpinBox()
         self._handicap.setRange(-5, 54)
-        self._handicap.setValue(analyzer.handicap)
         row.addWidget(self._handicap)
         profile_layout.addLayout(row)
 
@@ -141,6 +176,66 @@ class CoachSettingsDialog(QDialog):
         btn_row.addWidget(cancel_btn)
         layout.addLayout(btn_row)
 
+        # Populate profiles
+        self._populating = False
+        self._populate_profiles()
+
+    def _populate_profiles(self) -> None:
+        """Fill the profile combo and select the active one."""
+        self._populating = True
+        self._profile_combo.clear()
+        active = self._store.active
+        select_idx = 0
+        for i, p in enumerate(self._store.profiles):
+            self._profile_combo.addItem(p.name, p.id)
+            if p.id == active.id:
+                select_idx = i
+        self._profile_combo.setCurrentIndex(select_idx)
+        self._populating = False
+        self._load_profile(active)
+
+    def _load_profile(self, profile: PlayerProfile) -> None:
+        """Populate form fields from a profile."""
+        self._name.setText(profile.name)
+        self._gender.setCurrentText(profile.gender)
+        self._handicap.setValue(profile.handicap)
+        idx = self._club.findText(profile.active_club)
+        if idx >= 0:
+            self._club.setCurrentIndex(idx)
+        self._del_btn.setEnabled(len(self._store.profiles) > 1)
+
+    def _on_profile_selected(self, index: int) -> None:
+        if self._populating or index < 0:
+            return
+        pid = self._profile_combo.itemData(index)
+        if pid is None:
+            return
+        profile = self._store.set_active(pid)
+        if profile:
+            self._load_profile(profile)
+
+    def _on_new_profile(self) -> None:
+        name, ok = QInputDialog.getText(self, "New Player Profile", "Player name:")
+        if not ok or not name.strip():
+            return
+        profile = self._store.add(name.strip())
+        self._populate_profiles()
+        self.profile_changed.emit(profile)
+
+    def _on_delete_profile(self) -> None:
+        if len(self._store.profiles) <= 1:
+            return
+        current = self._store.active
+        reply = QMessageBox.question(
+            self, "Delete Profile",
+            f"Delete profile \"{current.name}\"?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if reply == QMessageBox.Yes:
+            self._store.delete(current.id)
+            self._populate_profiles()
+            self.profile_changed.emit(self._store.active)
+
     def _on_provider_changed(self, index: int) -> None:
         if index <= 0:
             return
@@ -161,8 +256,17 @@ class CoachSettingsDialog(QDialog):
         self._llm_status.setTextFormat(Qt.RichText)
 
     def _on_save(self) -> None:
-        self._analyzer.gender = self._gender.currentText()
-        self._analyzer.handicap = self._handicap.value()
+        # Update the active profile
+        profile = self._store.active
+        profile.name = self._name.text().strip() or profile.name
+        profile.gender = self._gender.currentText()
+        profile.handicap = self._handicap.value()
+        profile.active_club = self._club.currentText()
+        self._store.update(profile)
+
+        # Apply to analyzer
+        self._analyzer.gender = profile.gender
+        self._analyzer.handicap = profile.handicap
 
         # Save LLM config
         url = self._base_url.text().strip()
@@ -171,6 +275,7 @@ class CoachSettingsDialog(QDialog):
         if url and key and model:
             self._analyzer.llm.configure(url, key, model)
 
+        self.profile_changed.emit(profile)
         self.accept()
 
     def _on_reset_session(self) -> None:

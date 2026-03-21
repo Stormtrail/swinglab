@@ -67,6 +67,7 @@ except ImportError:
 # Swing Coach
 from ..coach.collector import SwingCoachCollector
 from ..coach.analyzer import SwingAnalyzer
+from ..coach.profiles import ProfileStore
 
 
 class MainWindow(QMainWindow):
@@ -135,11 +136,17 @@ class MainWindow(QMainWindow):
             self._obs = OBSOverlayServer()
             self._obs.start()
 
+        # Player profiles
+        self._profile_store = ProfileStore()
+
         # Swing Coach
         self._coach_collector = SwingCoachCollector()
         self._coach_analyzer = SwingAnalyzer()
         self._coach_collector.swing_complete.connect(self._coach_analyzer.analyze)
         self._coach_analyzer.analysis_ready.connect(self._on_coach_analysis)
+
+        # Apply active profile to analyzer + collector
+        self._apply_profile(self._profile_store.active)
 
         # --- Widgets ---
         central = QWidget()
@@ -196,8 +203,10 @@ class MainWindow(QMainWindow):
         self._controls.details_clicked.connect(self._on_details_toggle)
         self._controls.settings_clicked.connect(self._on_settings)
 
-        # Coach panel settings
+        # Coach panel settings + profile switching
         self._viz_tabs.coach_panel.settings_requested.connect(self._on_coach_settings)
+        self._viz_tabs.coach_panel.profile_switched.connect(self._on_profile_switched)
+        self._refresh_profile_ui()
 
         # Shot history replay
         self._viz_tabs.launch_monitor.replay_requested.connect(self._start_playback)
@@ -1230,8 +1239,37 @@ class MainWindow(QMainWindow):
 
     def _on_coach_settings(self) -> None:
         from .coach_settings_dialog import CoachSettingsDialog
-        dlg = CoachSettingsDialog(self._coach_analyzer, parent=self)
+        dlg = CoachSettingsDialog(
+            self._coach_analyzer, self._profile_store, parent=self,
+        )
+        dlg.profile_changed.connect(self._on_profile_changed)
         dlg.exec()
+
+    def _on_profile_changed(self, profile) -> None:
+        """Called when a profile is created, edited, or deleted in the dialog."""
+        self._apply_profile(profile)
+        self._refresh_profile_ui()
+
+    def _on_profile_switched(self, profile_id: str) -> None:
+        """Called when the user picks a different profile from the coach panel dropdown."""
+        profile = self._profile_store.set_active(profile_id)
+        if profile:
+            self._apply_profile(profile)
+            self._refresh_profile_ui()
+
+    def _apply_profile(self, profile) -> None:
+        """Push profile settings into the analyzer and collector."""
+        self._coach_analyzer.gender = profile.gender
+        self._coach_analyzer.handicap = profile.handicap
+        self._coach_collector.active_club = profile.active_club
+        self._coach_analyzer.reset_session()
+
+    def _refresh_profile_ui(self) -> None:
+        """Sync the coach panel profile dropdown with the store."""
+        self._viz_tabs.coach_panel.set_profiles(
+            self._profile_store.profiles,
+            self._profile_store.active.id,
+        )
 
     def _on_settings(self) -> None:
         """Open the settings dialog."""

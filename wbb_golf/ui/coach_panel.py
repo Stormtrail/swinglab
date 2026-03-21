@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QScrollArea,
-    QPushButton, QFrame, QSizePolicy,
+    QPushButton, QFrame, QSizePolicy, QComboBox,
 )
 from PySide6.QtCore import Qt, Signal
 
@@ -93,6 +93,7 @@ class CoachPanel(QWidget):
     """Main Swing Coach panel widget for the dashboard dock."""
 
     settings_requested = Signal()
+    profile_switched = Signal(str)  # profile_id
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -105,6 +106,16 @@ class CoachPanel(QWidget):
         title = QLabel("Swing Coach")
         title.setStyleSheet("font-size: 14px; font-weight: bold;")
         header.addWidget(title)
+
+        # Profile quick-switch dropdown
+        self._profile_combo = QComboBox()
+        self._profile_combo.setMinimumWidth(100)
+        self._profile_combo.setMaximumWidth(160)
+        self._profile_combo.setStyleSheet("font-size: 11px;")
+        self._profile_combo.setToolTip("Switch player profile")
+        self._profile_combo.currentIndexChanged.connect(self._on_profile_combo)
+        header.addWidget(self._profile_combo)
+
         header.addStretch()
 
         self._score_label = QLabel("")
@@ -124,6 +135,8 @@ class CoachPanel(QWidget):
         self._club_label.setStyleSheet("font-size: 11px; color: #888;")
         self._layout.addWidget(self._club_label)
 
+        self._populating_profiles = False
+
         # Scrollable content
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -140,6 +153,29 @@ class CoachPanel(QWidget):
 
         theme.get_notifier().theme_changed.connect(self._apply_theme)
         self._apply_theme()
+
+    def set_profiles(self, profiles: list, active_id: str) -> None:
+        """Populate the profile quick-switch dropdown.
+
+        *profiles* is a list of ``PlayerProfile`` objects (or any object with
+        ``.id`` and ``.name`` attributes).
+        """
+        self._populating_profiles = True
+        self._profile_combo.clear()
+        select_idx = 0
+        for i, p in enumerate(profiles):
+            self._profile_combo.addItem(p.name, p.id)
+            if p.id == active_id:
+                select_idx = i
+        self._profile_combo.setCurrentIndex(select_idx)
+        self._populating_profiles = False
+
+    def _on_profile_combo(self, index: int) -> None:
+        if self._populating_profiles or index < 0:
+            return
+        pid = self._profile_combo.itemData(index)
+        if pid is not None:
+            self.profile_switched.emit(pid)
 
     def _apply_theme(self) -> None:
         t = theme.current_theme()
