@@ -61,7 +61,7 @@ class CameraCaptureThread(QThread):
     def __init__(self, device_index: int = 0, target_fps: float = 30.0,
                  pose_enabled: bool = True, width: int | None = None,
                  height: int | None = None, backend: int | None = None,
-                 parent=None) -> None:
+                 rotation: int = 0, parent=None) -> None:
         super().__init__(parent)
         self._device_index = device_index
         self._target_fps = target_fps
@@ -73,6 +73,7 @@ class CameraCaptureThread(QThread):
         self._running = False
         self._pose_enabled = pose_enabled
         self._backend = backend  # cv2 backend constant from enumeration
+        self._rotation = rotation  # 0, 90, 180, or 270 degrees clockwise
 
     @property
     def actual_fps(self) -> float:
@@ -309,6 +310,15 @@ class CameraCaptureThread(QThread):
                     log.warning("Camera %s: frame normalisation failed: %s",
                                 self._device_index, exc)
                     continue
+
+                # Apply rotation before pose detection so landmarks
+                # are computed on the rotated frame.
+                if self._rotation == 90:
+                    frame = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+                elif self._rotation == 180:
+                    frame = cv2.rotate(frame, cv2.ROTATE_180)
+                elif self._rotation == 270:
+                    frame = cv2.rotate(frame, cv2.ROTATE_90_COUNTERCLOCKWISE)
 
                 frame_ts_ms += int(interval * 1000)
 

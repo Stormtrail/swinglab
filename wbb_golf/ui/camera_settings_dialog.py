@@ -19,15 +19,24 @@ _RESOLUTIONS = [
 _FPS_OPTIONS = [15, 24, 30, 60, 120, 210, 240]
 
 
+_ROTATION_OPTIONS = [
+    (0, "0\u00b0 (No rotation)"),
+    (90, "90\u00b0 CW"),
+    (180, "180\u00b0"),
+    (270, "90\u00b0 CCW"),
+]
+
+
 class CameraSettingsDialog(QDialog):
-    """Dialog for choosing camera resolution and FPS.
+    """Dialog for choosing camera resolution, FPS, and rotation.
 
     Provides preset dropdowns for common values and manual spin-box
     entry for custom width, height, and FPS.
     """
 
     def __init__(self, current_width: int, current_height: int,
-                 current_fps: float, parent=None) -> None:
+                 current_fps: float, current_rotation: int = 0,
+                 parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Camera Settings")
         self.setMinimumWidth(340)
@@ -69,8 +78,18 @@ class CameraSettingsDialog(QDialog):
         fps_row.addWidget(self._fps_combo, stretch=1)
         layout.addLayout(fps_row)
 
+        # -- Rotation --
+        rot_row = QHBoxLayout()
+        rot_row.addWidget(QLabel("Rotation:"))
+        self._rot_combo = QComboBox()
+        for deg, label in _ROTATION_OPTIONS:
+            self._rot_combo.addItem(label, deg)
+        rot_row.addWidget(self._rot_combo, stretch=1)
+        layout.addLayout(rot_row)
+
         # Select matching presets for current values
-        self._select_matching_preset(current_width, current_height, current_fps)
+        self._select_matching_preset(current_width, current_height,
+                                     current_fps, current_rotation)
 
         layout.addSpacing(8)
 
@@ -83,7 +102,8 @@ class CameraSettingsDialog(QDialog):
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
 
-    def _select_matching_preset(self, w: int, h: int, fps: float) -> None:
+    def _select_matching_preset(self, w: int, h: int, fps: float,
+                               rotation: int = 0) -> None:
         """Select the preset matching current values, or 'Custom'."""
         matched = False
         for i in range(1, self._res_combo.count()):
@@ -102,6 +122,12 @@ class CameraSettingsDialog(QDialog):
             self._fps_combo.setCurrentIndex(idx)
         else:
             self._fps_combo.setEditText(str(fps_int))
+
+        # Rotation — find matching entry
+        for i in range(self._rot_combo.count()):
+            if self._rot_combo.itemData(i) == rotation:
+                self._rot_combo.setCurrentIndex(i)
+                break
 
     def _on_res_preset(self, index: int) -> None:
         data = self._res_combo.itemData(index)
@@ -137,8 +163,8 @@ class CameraSettingsDialog(QDialog):
             f"QPushButton:hover {{ background: {t['button_hover']}; }}"
         )
 
-    def selected_settings(self) -> tuple[int, int, float]:
-        """Return (width, height, fps) chosen by the user."""
+    def selected_settings(self) -> tuple[int, int, float, int]:
+        """Return (width, height, fps, rotation) chosen by the user."""
         w = self._width_spin.value()
         h = self._height_spin.value()
         try:
@@ -146,4 +172,5 @@ class CameraSettingsDialog(QDialog):
         except ValueError:
             fps = 30.0
         fps = max(1.0, min(fps, 500.0))
-        return (w, h, fps)
+        rotation = self._rot_combo.currentData() or 0
+        return (w, h, fps, rotation)

@@ -28,6 +28,7 @@ class CameraSlot:
     height: int | None = None
     fps: float = 30.0
     backend: int | None = None  # cv2 backend constant
+    rotation: int = 0  # 0, 90, 180, or 270 degrees clockwise
 
 
 class CameraManager(QObject):
@@ -49,7 +50,8 @@ class CameraManager(QObject):
     def add_camera(self, device_index: int, label: str,
                    pose_enabled: bool = True, width: int | None = None,
                    height: int | None = None, fps: float = 30.0,
-                   backend: int | None = None) -> str:
+                   backend: int | None = None,
+                   rotation: int = 0) -> str:
         """Add and start a camera. Returns the camera_id."""
         camera_id = f"cam_{next(self._id_counter)}"
 
@@ -61,6 +63,7 @@ class CameraManager(QObject):
             width=width,
             height=height,
             backend=backend,
+            rotation=rotation,
         )
 
         slot = CameraSlot(
@@ -74,6 +77,7 @@ class CameraManager(QObject):
             height=height,
             fps=fps,
             backend=backend,
+            rotation=rotation,
         )
         self._slots[camera_id] = slot
 
@@ -131,8 +135,9 @@ class CameraManager(QObject):
         return (0, 0, 30.0)
 
     def update_camera_settings(self, camera_id: str, width: int,
-                               height: int, fps: float) -> None:
-        """Restart a camera thread with new resolution/fps settings."""
+                               height: int, fps: float,
+                               rotation: int = 0) -> None:
+        """Restart a camera thread with new resolution/fps/rotation settings."""
         import time as _time
 
         slot = self._slots.get(camera_id)
@@ -158,6 +163,7 @@ class CameraManager(QObject):
             width=width,
             height=height,
             backend=slot.backend,
+            rotation=rotation,
         )
         thread.frame_ready.connect(
             lambda pf, cid=camera_id: self._on_frame(cid, pf)
@@ -173,6 +179,7 @@ class CameraManager(QObject):
         slot.width = width
         slot.height = height
         slot.fps = fps
+        slot.rotation = rotation
 
         # Reset processor for fresh pose state
         if slot.processor is not None:

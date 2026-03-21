@@ -39,9 +39,11 @@ def get_camera_settings(device_name: str) -> dict | None:
 
 
 def save_camera_settings(device_name: str, width: int, height: int,
-                         fps: float) -> None:
-    """Persist resolution/fps for a camera keyed by its device name."""
+                         fps: float, rotation: int = 0) -> None:
+    """Persist resolution/fps/rotation for a camera keyed by its device name."""
     settings = load_settings()
     cam_map = settings.setdefault("camera_settings", {})
-    cam_map[device_name] = {"width": width, "height": height, "fps": fps}
+    cam_map[device_name] = {
+        "width": width, "height": height, "fps": fps, "rotation": rotation,
+    }
     save_settings(settings)
