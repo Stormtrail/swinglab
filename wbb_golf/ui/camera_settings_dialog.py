@@ -1,9 +1,10 @@
-"""Per-camera resolution and FPS settings dialog."""
+"""Per-camera resolution and FPS settings dialog with manual entry."""
 
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QDialogButtonBox,
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox,
+    QDialogButtonBox, QSpinBox,
 )
 
 from . import theme
@@ -15,51 +16,61 @@ _RESOLUTIONS = [
     (1920, 1080),
 ]
 
-_FPS_OPTIONS = [15.0, 24.0, 30.0, 60.0, 120.0, 210.0, 240.0]
+_FPS_OPTIONS = [15, 24, 30, 60, 120, 210, 240]
 
 
 class CameraSettingsDialog(QDialog):
-    """Dialog for choosing camera resolution and FPS."""
+    """Dialog for choosing camera resolution and FPS.
+
+    Provides preset dropdowns for common values and manual spin-box
+    entry for custom width, height, and FPS.
+    """
 
     def __init__(self, current_width: int, current_height: int,
                  current_fps: float, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Camera Settings")
-        self.setMinimumWidth(300)
+        self.setMinimumWidth(340)
 
         layout = QVBoxLayout(self)
 
-        # Resolution
-        res_row = QHBoxLayout()
-        res_row.addWidget(QLabel("Resolution:"))
+        # -- Resolution preset --
+        preset_row = QHBoxLayout()
+        preset_row.addWidget(QLabel("Preset:"))
         self._res_combo = QComboBox()
-        best_idx = 0
-        best_dist = float("inf")
-        for i, (w, h) in enumerate(_RESOLUTIONS):
-            self._res_combo.addItem(f"{w}x{h}", (w, h))
-            dist = abs(w - current_width) + abs(h - current_height)
-            if dist < best_dist:
-                best_dist = dist
-                best_idx = i
-        self._res_combo.setCurrentIndex(best_idx)
-        res_row.addWidget(self._res_combo, stretch=1)
-        layout.addLayout(res_row)
+        self._res_combo.addItem("Custom", None)
+        for w, h in _RESOLUTIONS:
+            self._res_combo.addItem(f"{w}\u00d7{h}", (w, h))
+        self._res_combo.currentIndexChanged.connect(self._on_res_preset)
+        preset_row.addWidget(self._res_combo, stretch=1)
+        layout.addLayout(preset_row)
 
-        # FPS
+        # -- Width / Height spin boxes --
+        wh_row = QHBoxLayout()
+        wh_row.addWidget(QLabel("Width:"))
+        self._width_spin = QSpinBox()
+        self._width_spin.setRange(160, 7680)
+        self._width_spin.setValue(current_width if current_width > 0 else 1280)
+        wh_row.addWidget(self._width_spin)
+        wh_row.addWidget(QLabel("\u00d7"))
+        self._height_spin = QSpinBox()
+        self._height_spin.setRange(120, 4320)
+        self._height_spin.setValue(current_height if current_height > 0 else 720)
+        wh_row.addWidget(self._height_spin)
+        layout.addLayout(wh_row)
+
+        # -- FPS (editable combo for presets + manual entry) --
         fps_row = QHBoxLayout()
         fps_row.addWidget(QLabel("FPS:"))
         self._fps_combo = QComboBox()
-        best_fps_idx = 0
-        best_fps_dist = float("inf")
-        for i, fps in enumerate(_FPS_OPTIONS):
-            self._fps_combo.addItem(str(int(fps)), fps)
-            dist = abs(fps - current_fps)
-            if dist < best_fps_dist:
-                best_fps_dist = dist
-                best_fps_idx = i
-        self._fps_combo.setCurrentIndex(best_fps_idx)
+        self._fps_combo.setEditable(True)
+        for fps_val in _FPS_OPTIONS:
+            self._fps_combo.addItem(str(fps_val))
         fps_row.addWidget(self._fps_combo, stretch=1)
         layout.addLayout(fps_row)
+
+        # Select matching presets for current values
+        self._select_matching_preset(current_width, current_height, current_fps)
 
         layout.addSpacing(8)
 
@@ -71,6 +82,33 @@ class CameraSettingsDialog(QDialog):
 
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
+
+    def _select_matching_preset(self, w: int, h: int, fps: float) -> None:
+        """Select the preset matching current values, or 'Custom'."""
+        matched = False
+        for i in range(1, self._res_combo.count()):
+            data = self._res_combo.itemData(i)
+            if data == (w, h):
+                self._res_combo.setCurrentIndex(i)
+                matched = True
+                break
+        if not matched:
+            self._res_combo.setCurrentIndex(0)
+
+        # FPS — find closest match or set text directly
+        fps_int = int(round(fps))
+        idx = self._fps_combo.findText(str(fps_int))
+        if idx >= 0:
+            self._fps_combo.setCurrentIndex(idx)
+        else:
+            self._fps_combo.setEditText(str(fps_int))
+
+    def _on_res_preset(self, index: int) -> None:
+        data = self._res_combo.itemData(index)
+        if data is not None:
+            w, h = data
+            self._width_spin.setValue(w)
+            self._height_spin.setValue(h)
 
     def apply_theme(self) -> None:
         t = theme.current_theme()
@@ -87,6 +125,11 @@ class CameraSettingsDialog(QDialog):
             f"  background: {t['panel_bg']}; color: {t['text']};"
             f"  selection-background-color: {t['button_bg']};"
             f"}}"
+            f"QSpinBox {{"
+            f"  background: {t['panel_bg']}; color: {t['text']};"
+            f"  border: 1px solid {t['border']}; border-radius: 4px;"
+            f"  padding: 4px 8px;"
+            f"}}"
             f"QPushButton {{"
             f"  background: {t['button_bg']}; color: {t['text']}; border: none;"
             f"  padding: 6px 12px; border-radius: 4px; min-width: 70px;"
@@ -96,6 +139,11 @@ class CameraSettingsDialog(QDialog):
 
     def selected_settings(self) -> tuple[int, int, float]:
         """Return (width, height, fps) chosen by the user."""
-        w, h = self._res_combo.currentData()
-        fps = self._fps_combo.currentData()
+        w = self._width_spin.value()
+        h = self._height_spin.value()
+        try:
+            fps = float(self._fps_combo.currentText())
+        except ValueError:
+            fps = 30.0
+        fps = max(1.0, min(fps, 500.0))
         return (w, h, fps)

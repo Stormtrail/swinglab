@@ -56,6 +56,7 @@ class CameraCaptureThread(QThread):
 
     frame_ready = Signal(object)  # PoseFrame
     error = Signal(str)
+    settings_ready = Signal(int, int, float)  # actual_width, actual_height, actual_fps
 
     def __init__(self, device_index: int = 0, target_fps: float = 30.0,
                  pose_enabled: bool = True, width: int | None = None,
@@ -191,6 +192,9 @@ class CameraCaptureThread(QThread):
             self._device_index, self._actual_width, self._actual_height,
             self._actual_fps, fourcc_str, self._width, self._height,
             self._target_fps,
+        )
+        self.settings_ready.emit(
+            self._actual_width, self._actual_height, self._actual_fps,
         )
 
         log.info("Camera %s: loading pose model from %s", self._device_index, model_path)

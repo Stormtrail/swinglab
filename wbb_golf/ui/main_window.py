@@ -801,7 +801,7 @@ class MainWindow(QMainWindow):
             self._stop_all_cameras()
 
     def _start_camera(self) -> None:
-        """Show camera picker, then create CameraManager and add the chosen camera."""
+        """Show camera picker, then settings dialog, then add the chosen camera."""
         # Collect device indices already in use so enumeration skips them
         exclude = set()
         if self._camera_mgr:
@@ -822,18 +822,38 @@ class MainWindow(QMainWindow):
 
         device, label, backend = result
 
+        # Load persisted settings or use defaults
+        from .settings_config import get_camera_settings, save_camera_settings
+        saved = get_camera_settings(label)
+        init_w = saved["width"] if saved else 1280
+        init_h = saved["height"] if saved else 720
+        init_fps = saved["fps"] if saved else 30.0
+
+        # Show settings dialog for initial configuration
+        dlg = CameraSettingsDialog(init_w, init_h, init_fps, parent=self)
+        if dlg.exec() != QDialog.Accepted:
+            self._camera_active = False
+            return
+        nw, nh, nfps = dlg.selected_settings()
+        save_camera_settings(label, nw, nh, nfps)
+
         if self._camera_mgr is None:
             self._camera_mgr = CameraManager()
             self._camera_mgr.frame_ready.connect(self._on_camera_frame_multi)
             self._camera_mgr.camera_error.connect(self._on_camera_error_multi)
+            self._camera_mgr.settings_applied.connect(self._on_settings_applied)
 
-        cam_id = self._camera_mgr.add_camera(device, label, backend=backend)
+        cam_id = self._camera_mgr.add_camera(
+            device, label, width=nw, height=nh, fps=nfps, backend=backend,
+        )
         tab = self._viz_tabs.add_camera_tab(cam_id, label)
         tab.remove_requested.connect(self._on_camera_remove)
         tab.pose_toggle_requested.connect(self._on_camera_pose_toggle)
         tab.settings_requested.connect(self._on_camera_settings)
         self._camera_active = True
-        self._controls.set_status("Camera active", "#00cc66")
+        self._controls.set_status(
+            f"Camera active: {nw}x{nh} @ {int(nfps)}fps", "#00cc66"
+        )
 
     def _on_add_camera(self) -> None:
         """Handle '+' button click to add another camera."""
@@ -861,17 +881,36 @@ class MainWindow(QMainWindow):
 
         device, label, backend = result
 
+        # Load persisted settings or use defaults
+        from .settings_config import get_camera_settings, save_camera_settings
+        saved = get_camera_settings(label)
+        init_w = saved["width"] if saved else 1280
+        init_h = saved["height"] if saved else 720
+        init_fps = saved["fps"] if saved else 30.0
+
+        # Show settings dialog for initial configuration
+        dlg = CameraSettingsDialog(init_w, init_h, init_fps, parent=self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        nw, nh, nfps = dlg.selected_settings()
+        save_camera_settings(label, nw, nh, nfps)
+
         if self._camera_mgr is None:
             self._camera_mgr = CameraManager()
             self._camera_mgr.frame_ready.connect(self._on_camera_frame_multi)
             self._camera_mgr.camera_error.connect(self._on_camera_error_multi)
+            self._camera_mgr.settings_applied.connect(self._on_settings_applied)
 
-        cam_id = self._camera_mgr.add_camera(device, label, backend=backend)
+        cam_id = self._camera_mgr.add_camera(
+            device, label, width=nw, height=nh, fps=nfps, backend=backend,
+        )
         tab = self._viz_tabs.add_camera_tab(cam_id, label)
         tab.remove_requested.connect(self._on_camera_remove)
         tab.pose_toggle_requested.connect(self._on_camera_pose_toggle)
         tab.settings_requested.connect(self._on_camera_settings)
-        self._controls.set_status(f"{label} added", "#00cc66")
+        self._controls.set_status(
+            f"{label} added: {nw}x{nh} @ {int(nfps)}fps", "#00cc66"
+        )
 
     def _stop_all_cameras(self) -> None:
         """Stop all cameras and remove all camera tabs."""
@@ -918,6 +957,36 @@ class MainWindow(QMainWindow):
             self._camera_mgr.update_camera_settings(camera_id, nw, nh, nfps)
             self._controls.set_status(
                 f"{camera_id}: {nw}x{nh} @ {int(nfps)}fps", "#00cc66"
+            )
+            # Persist settings for next session
+            slot = self._camera_mgr.slots.get(camera_id)
+            if slot is not None:
+                from .settings_config import save_camera_settings
+                save_camera_settings(slot.label, nw, nh, nfps)
+
+    def _on_settings_applied(self, camera_id: str, actual_w: int,
+                             actual_h: int, actual_fps: float) -> None:
+        """Show feedback when actual camera settings differ from requested."""
+        if self._camera_mgr is None:
+            return
+        slot = self._camera_mgr.slots.get(camera_id)
+        if slot is None:
+            return
+        req_w = slot.width
+        req_h = slot.height
+        req_fps = slot.fps
+        if (req_w is not None and
+                (actual_w != req_w or actual_h != req_h
+                 or abs(actual_fps - req_fps) > 0.5)):
+            self._controls.set_status(
+                f"{camera_id}: got {actual_w}x{actual_h} @ {int(actual_fps)}fps"
+                f" (requested {req_w}x{req_h} @ {int(req_fps)}fps)",
+                "#cccc00",
+            )
+        else:
+            self._controls.set_status(
+                f"{camera_id}: {actual_w}x{actual_h} @ {int(actual_fps)}fps",
+                "#00cc66",
             )
 
     def _on_camera_frame_multi(self, camera_id: str, pose_frame, result) -> None:

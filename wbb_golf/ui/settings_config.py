@@ -30,3 +30,18 @@ def save_settings(settings: dict) -> None:
     CONFIG_FILE.write_text(
         json.dumps(settings, indent=2), encoding="utf-8"
     )
+
+
+def get_camera_settings(device_name: str) -> dict | None:
+    """Return persisted ``{width, height, fps}`` for *device_name*, or ``None``."""
+    cam_map = load_settings().get("camera_settings", {})
+    return cam_map.get(device_name)
+
+
+def save_camera_settings(device_name: str, width: int, height: int,
+                         fps: float) -> None:
+    """Persist resolution/fps for a camera keyed by its device name."""
+    settings = load_settings()
+    cam_map = settings.setdefault("camera_settings", {})
+    cam_map[device_name] = {"width": width, "height": height, "fps": fps}
+    save_settings(settings)

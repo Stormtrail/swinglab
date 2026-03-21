@@ -26,6 +26,7 @@ class CameraSlot:
     pose_enabled: bool = True
     width: int | None = None
     height: int | None = None
+    fps: float = 30.0
     backend: int | None = None  # cv2 backend constant
 
 
@@ -34,6 +35,7 @@ class CameraManager(QObject):
 
     frame_ready = Signal(str, object, object)  # (camera_id, PoseFrame, GolfPoseResult|None)
     camera_error = Signal(str, str)             # (camera_id, error_message)
+    settings_applied = Signal(str, int, int, float)  # (camera_id, actual_w, actual_h, actual_fps)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -70,6 +72,7 @@ class CameraManager(QObject):
             pose_enabled=pose_enabled,
             width=width,
             height=height,
+            fps=fps,
             backend=backend,
         )
         self._slots[camera_id] = slot
@@ -80,6 +83,9 @@ class CameraManager(QObject):
         )
         thread.error.connect(
             lambda msg, cid=camera_id: self._on_error(cid, msg)
+        )
+        thread.settings_ready.connect(
+            lambda aw, ah, af, cid=camera_id: self.settings_applied.emit(cid, aw, ah, af)
         )
         thread.start()
         return camera_id
@@ -159,10 +165,14 @@ class CameraManager(QObject):
         thread.error.connect(
             lambda msg, cid=camera_id: self._on_error(cid, msg)
         )
+        thread.settings_ready.connect(
+            lambda aw, ah, af, cid=camera_id: self.settings_applied.emit(cid, aw, ah, af)
+        )
 
         slot.thread = thread
         slot.width = width
         slot.height = height
+        slot.fps = fps
 
         # Reset processor for fresh pose state
         if slot.processor is not None:
