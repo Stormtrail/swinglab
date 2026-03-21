@@ -2,7 +2,7 @@
 
 import time
 
-from .base import BoardBackend, SensorReading
+from .base import BoardBackend, BoardOrientation, SensorReading, remap_for_orientation
 from .serial_backend import DualPlateReading
 
 
@@ -20,6 +20,15 @@ class DualWbbBackend(BoardBackend):
         self._last_dual: DualPlateReading | None = None
         self._left_reading: SensorReading | None = None
         self._right_reading: SensorReading | None = None
+        self._orientation = BoardOrientation.LANDSCAPE
+
+    @property
+    def orientation(self) -> BoardOrientation:
+        return self._orientation
+
+    @orientation.setter
+    def orientation(self, value: BoardOrientation) -> None:
+        self._orientation = value
 
     def open(self) -> None:
         if not self._left.is_open:
@@ -71,6 +80,13 @@ class DualWbbBackend(BoardBackend):
             timestamp=now,
             device_timestamp_us=0,
         )
+
+        # Remap each plate individually for orientation BEFORE combining.
+        # Applying remap to the combined view would scramble the left/right
+        # foot axis into front/back.
+        if self._orientation != BoardOrientation.LANDSCAPE:
+            left = remap_for_orientation(left, self._orientation)
+            right = remap_for_orientation(right, self._orientation)
 
         return SensorReading(
             top_left=left.top_left + left.top_right,
