@@ -120,24 +120,43 @@ def mac_to_wii_pin(mac_hex: str) -> str:
 
 
 def mac_has_zero_byte(mac_hex: str) -> bool:
-    """Check if the MAC contains a 00 byte, which makes the PIN invalid.
+    """Check if the MAC contains a 00 byte.
 
-    WiiBalanceWalker rejects these because a null character in the PIN
-    string breaks the Bluetooth pairing protocol.
+    A null byte in the PIN means the PIN contains a non-printable character.
+    The PIN is still valid but may need to be copy-pasted rather than typed.
     """
     mac_hex = mac_hex.replace(":", "").replace("-", "").upper()
     pairs = [mac_hex[i:i + 2] for i in range(0, 12, 2)]
     return "00" in pairs
 
 
+def mac_to_wii_pin_bytes(mac_hex: str) -> bytes:
+    """Convert a MAC address to the Wii Balance Board pairing PIN as raw bytes.
+
+    Returns the PIN as bytes (6 bytes, MAC reversed). This is the actual
+    binary PIN value used by the Bluetooth pairing protocol.
+    """
+    mac_hex = mac_hex.replace(":", "").replace("-", "").upper()
+    pairs = [mac_hex[i:i + 2] for i in range(0, 12, 2)]
+    return bytes(int(pair, 16) for pair in reversed(pairs))
+
+
 def mac_to_wii_pin_display(mac_hex: str) -> str:
     """Format the PIN for display, showing the actual characters.
 
     Returns the PIN characters that need to be entered during pairing.
-    Non-printable characters are shown as their Unicode representation.
+    Non-printable characters are shown as visible placeholders.
     """
-    pin = mac_to_wii_pin(mac_hex)
-    return pin
+    pin_bytes = mac_to_wii_pin_bytes(mac_hex)
+    chars = []
+    for b in pin_bytes:
+        if b == 0:
+            chars.append("\u2400")  # Unicode SYMBOL FOR NULL (visible placeholder)
+        elif b < 0x20 or b == 0x7F:
+            chars.append(f"\\x{b:02X}")
+        else:
+            chars.append(chr(b))
+    return "".join(chars)
 
 
 def format_mac_display(mac_hex: str) -> str:

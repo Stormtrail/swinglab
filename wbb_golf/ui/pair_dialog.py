@@ -25,6 +25,7 @@ class PairDialog(QDialog):
         layout.setSpacing(12)
 
         self._pin_text = ""  # store raw PIN for clipboard
+        self._pin_bytes = b""  # store raw PIN bytes
 
         # --- PIN display section ---
         pin_group = QGroupBox("Your Pairing PIN")
@@ -134,31 +135,28 @@ class PairDialog(QDialog):
     def _set_pin(self, mac_hex: str) -> None:
         """Compute and display the PIN for the given MAC."""
         from ..board.bluetooth_windows import (
-            mac_to_wii_pin, mac_to_wii_pin_display, mac_has_zero_byte,
-            format_mac_display,
+            mac_to_wii_pin_bytes, mac_to_wii_pin_display,
+            mac_has_zero_byte, format_mac_display,
         )
 
-        if mac_has_zero_byte(mac_hex):
-            self._pin_label.setText("Incompatible MAC")
-            self._pin_label.setStyleSheet(
-                "color: #ff6666; padding: 12px; font-size: 16px;"
-            )
-            self._mac_info.setText(
-                "Your Bluetooth MAC contains a 00 byte, which makes the "
-                "Wii PIN invalid. You may need a USB Bluetooth adapter "
-                "with a different MAC address."
-            )
-            self._pin_text = ""
-            return
-
-        self._pin_text = mac_to_wii_pin(mac_hex)
+        self._pin_bytes = mac_to_wii_pin_bytes(mac_hex)
+        self._pin_text = self._pin_bytes.decode("latin-1")
         display = mac_to_wii_pin_display(mac_hex)
 
         self._pin_label.setText(display)
-        self._pin_label.setStyleSheet("color: #66ccff; padding: 12px;")
         pin_font = QFont("Consolas", 28, QFont.Bold)
         self._pin_label.setFont(pin_font)
-        self._mac_info.setText(f"Adapter: {format_mac_display(mac_hex)}")
+
+        if mac_has_zero_byte(mac_hex):
+            self._pin_label.setStyleSheet("color: #ffcc00; padding: 12px;")
+            self._mac_info.setText(
+                f"Adapter: {format_mac_display(mac_hex)}  —  "
+                "PIN contains a null byte (shown as \u2400). "
+                "Use 'Copy PIN' to paste it."
+            )
+        else:
+            self._pin_label.setStyleSheet("color: #66ccff; padding: 12px;")
+            self._mac_info.setText(f"Adapter: {format_mac_display(mac_hex)}")
 
     def _detect_mac(self) -> None:
         """Try to auto-detect the host Bluetooth MAC and compute PIN."""
