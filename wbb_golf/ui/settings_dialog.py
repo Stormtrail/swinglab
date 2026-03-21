@@ -163,6 +163,19 @@ class SettingsDialog(QDialog):
 
         layout.addWidget(bench_group)
 
+        # ── About section ──
+        about_group = QGroupBox("About")
+        about_layout = QVBoxLayout(about_group)
+
+        from ..updater import current_version
+        ver_row = QHBoxLayout()
+        ver_row.addWidget(QLabel("Version:"))
+        ver_row.addStretch()
+        ver_row.addWidget(QLabel(current_version()))
+        about_layout.addLayout(ver_row)
+
+        layout.addWidget(about_group)
+
         # ── Close button ──
         close_row = QHBoxLayout()
         close_row.addStretch()
