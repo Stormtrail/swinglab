@@ -124,10 +124,31 @@ For **implement** stages, post all three milestones above.
 
 Keep these short — they're status signals, not reports.
 
+### 🚨 HARD RULE: Human Review is a gate you CANNOT bypass
+
+**NEVER move a Linear issue past Human Review.** The furthest you can move an issue
+is INTO Human Review. Only the human moves issues to Gate Approved. Only the human
+decides when work advances to the next stage.
+
+**NEVER move an issue to Done, Gate Approved, or any state beyond Human Review.**
+**NEVER skip stages.** If you are assigned `investigate`, you investigate ONLY.
+You do not also implement. You do not also merge. One stage per assignment.
+
+Violations of this rule waste human time and break the pipeline.
+
 ### Stage: investigate
 
-**Goal:** Understand the problem. Post findings. Do NOT write code.
+**Goal:** Understand the problem. Post findings. **ABSOLUTELY DO NOT write code.**
 
+**⚠️ THIS IS AN INVESTIGATION ONLY. You are a researcher, not a developer.**
+- You MUST NOT create branches
+- You MUST NOT write or modify any source files
+- You MUST NOT run `git checkout -b`
+- You MUST NOT submit to the merge queue
+- You MUST NOT run `gt done` without `--status DEFERRED`
+- You MUST exit with `gt done --status DEFERRED` — nothing else
+
+**Steps:**
 1. Read the Linear issue via curl (see helper commands above).
 2. Read relevant source files in the repo — **read the CURRENT code on disk**, not just git history.
 3. If a bug: try to reproduce via tests. If a feature: map affected files/modules.
@@ -146,7 +167,9 @@ Keep these short — they're status signals, not reports.
 7. Update the bead: `bd update <bead-id> --notes "Investigation posted to Linear"`
 8. Exit: `gt done --status DEFERRED` (no code to merge — investigation only)
 
-**Do NOT:** Create branches, write code, open PRs, or claim fixes exist without verifying the current source.
+**If you write code, create branches, or submit to the merge queue during an
+investigate stage, you have failed your assignment.** The human will reject
+your work and you will be reassigned.
 
 ### Stage: implement
 
@@ -169,8 +192,15 @@ Keep these short — they're status signals, not reports.
 
 ### Stage: code-review
 
-**Goal:** Independent adversarial review. Do NOT write code.
+**Goal:** Independent adversarial review. **ABSOLUTELY DO NOT write code.**
 
+**⚠️ THIS IS A REVIEW ONLY. You are an auditor, not a developer.**
+- You MUST NOT modify any source files
+- You MUST NOT create branches or push code
+- You MUST NOT submit to the merge queue
+- You MUST exit with `gt done --status DEFERRED` — nothing else
+
+**Steps:**
 1. Read the Linear issue and the full diff: `git diff main...HEAD`
 2. Read surrounding code for context, not just the diff.
 3. Evaluate: correctness, quality, safety, tests, performance.
@@ -179,7 +209,8 @@ Keep these short — they're status signals, not reports.
 6. Move the issue to **Human Review** via curl (state ID: `094a475f-9bd0-489d-9667-5b25299bd6dc`).
 7. Exit: `gt done --status DEFERRED` (no code to merge — review only)
 
-**Do NOT:** Make code changes, create branches, or modify PRs.
+**If you write code, create branches, or submit to the merge queue during a
+code-review stage, you have failed your assignment.**
 
 ### Stage: merge
 
