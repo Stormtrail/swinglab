@@ -26,6 +26,16 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python -m pytest tests/ -v --tb=short
 
+      - name: Generate VERSION file
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "${GITHUB_REF#refs/tags/v}" > VERSION
+          else
+            python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])" > VERSION
+          fi
+          echo "VERSION=$(cat VERSION)"
+
       - name: Build with PyInstaller
         run: pyinstaller wbb_golf.spec
 

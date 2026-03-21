@@ -20,11 +20,27 @@ DOWNLOAD_DIR = Path.home() / ".cache" / "shanktuary-updates"
 
 
 def current_version() -> str:
-    """Return the installed package version string."""
+    """Return the installed package version string.
+
+    Tries importlib.metadata first (works when pip-installed), then falls
+    back to reading a bundled VERSION file (works in PyInstaller frozen apps).
+    """
     try:
         return pkg_version("wbb-golf")
     except Exception:
-        return "0.0.0"
+        pass
+
+    # Fallback for PyInstaller: read VERSION file bundled alongside the exe
+    try:
+        # PyInstaller sets sys._MEIPASS to the temp extraction dir
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
+        version_file = base / "VERSION"
+        if version_file.exists():
+            return version_file.read_text().strip()
+    except Exception:
+        pass
+
+    return "0.0.0"
 
 
 def _parse_version(v: str) -> tuple[int, ...]:

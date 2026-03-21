@@ -49,6 +49,7 @@ a = Analysis(
     pathex=[],
     binaries=binaries,
     datas=[
+        ("VERSION", "."),
         (os.path.join("wbb_golf", "coach", "data", "*.json"), os.path.join("wbb_golf", "coach", "data")),
         (os.path.join("wbb_golf", "obs", "overlay.html"), os.path.join("wbb_golf", "obs")),
     ] + mp_datas,
