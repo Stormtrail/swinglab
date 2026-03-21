@@ -173,20 +173,36 @@ your work and you will be reassigned.
 
 ### Stage: implement
 
-**Goal:** Write code, run tests, open a PR.
+**Goal:** Write code, run tests, push branch. **DO NOT submit to merge queue.**
 
+**⚠️ YOU MUST NOT submit to the merge queue or run `gt done` without `--status DEFERRED`.**
+The human must review your code before anything gets merged. You push a branch,
+post your findings, and exit. The merge happens later after human approval.
+
+**Steps:**
 1. Read the Linear issue and investigation comments via curl.
 2. Create a feature branch: `git checkout -b <identifier>-<short-desc>`
 3. Implement the solution. Follow existing code patterns.
 4. Run tests: `python -m pytest tests/ -v` — all must pass.
-5. Push and open a PR:
+5. Commit and push:
    ```bash
+   git add <files>
+   git commit -m "feat: <description> (<identifier>)"
    git push -u origin HEAD
-   gh pr create --title "<identifier>: <title>" --body "<description>"
    ```
-6. Post a comment on the Linear issue via curl: `## Implementation` with summary and PR link.
+6. Post a comment on the Linear issue via curl: `## Implementation` with:
+   - Summary of changes
+   - Files modified
+   - Test results
+   - Branch name
 7. Move the issue to **Human Review** via curl (state ID: `094a475f-9bd0-489d-9667-5b25299bd6dc`).
-8. Exit: `gt done` (submits branch to merge queue)
+8. Exit: `gt done --status DEFERRED` (human reviews before merge)
+
+**FORBIDDEN:**
+- `gt done` without `--status DEFERRED`
+- `gt mq submit`
+- Any merge queue interaction
+- Moving the issue past Human Review
 
 **On rework:** Check for existing branch/PR first. Push to existing PR, don't create a new one.
 
