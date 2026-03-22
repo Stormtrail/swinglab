@@ -222,6 +222,9 @@ class DashboardContainer(QMainWindow):
         saved = load_dashboard_layout()
         if saved is not None:
             self.restoreState(saved)
+            # Ensure coach dock is visible — old saved layouts predate this dock
+            if not self._dock_coach.isVisible():
+                self._dock_coach.setVisible(True)
 
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()

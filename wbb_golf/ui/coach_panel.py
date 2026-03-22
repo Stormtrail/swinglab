@@ -180,6 +180,13 @@ class CoachPanel(QWidget):
     def _apply_theme(self) -> None:
         t = theme.current_theme()
         self.setStyleSheet(f"background: {t['panel_bg']}; color: {t['text']};")
+        self._profile_combo.setStyleSheet(
+            f"QComboBox {{ background: {t['button_bg']}; color: {t['text']};"
+            f" border: 1px solid {t['text_muted']}; border-radius: 3px;"
+            f" padding: 2px 6px; font-size: 11px; }}"
+            f"QComboBox::drop-down {{ border: none; }}"
+            f"QComboBox::down-arrow {{ image: none; border: none; }}"
+        )
 
     def _clear_content(self) -> None:
         while self._content_layout.count():
