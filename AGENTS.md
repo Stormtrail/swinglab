@@ -247,14 +247,29 @@ code-review stage, you have failed your assignment.**
 
 ### Stage: merge
 
-**Goal:** Merge the approved PR.
+**Goal:** Merge approved code directly to main. No merge queue, no PRs.
 
-1. Find the PR: `gh pr list --state open` (match by branch/issue).
-2. Verify CI passes: `gh pr view <number> --json statusCheckRollup`
-3. Merge: `gh pr merge <number> --squash --delete-branch`
-4. Post a comment on the Linear issue via curl confirming the merge.
-5. Move the issue to **Done** via curl (state ID: `e052dd42-2d08-46cf-b065-82f588c3f806`).
-6. Exit: `gt done --status DEFERRED` (PR already merged directly)
+**Steps:**
+1. Find the implementation branch from the Linear issue comments (look for branch name in `## Implementation`).
+2. Fetch and check out the branch:
+   ```bash
+   git fetch origin
+   git checkout main && git pull origin main
+   ```
+3. Merge the implementation branch:
+   ```bash
+   git merge origin/<branch-name> --no-edit
+   ```
+4. Run tests: `python -m pytest tests/ -v` — all must pass.
+5. Push directly to main:
+   ```bash
+   git push origin main
+   ```
+6. Post a comment on the Linear issue via curl confirming the merge.
+7. Exit: `gt done --status DEFERRED`
+
+**Do NOT use `gt mq submit` — push directly to main.**
+**Do NOT use `gh pr merge` — no PRs in this pipeline.**
 
 ### Rework handling
 
