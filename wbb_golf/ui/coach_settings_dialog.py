@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal
 
+from . import theme
 from ..coach.analyzer import SwingAnalyzer
 from ..coach.profiles import ProfileStore, PlayerProfile
 
@@ -113,7 +114,8 @@ class CoachSettingsDialog(QDialog):
             "The coach works fully offline without this."
         )
         info.setWordWrap(True)
-        info.setStyleSheet("color: #888; font-size: 10px;")
+        self._info_label = info
+        info.setStyleSheet("font-size: 10px;")
         llm_layout.addWidget(info)
 
         # Provider presets
@@ -180,6 +182,50 @@ class CoachSettingsDialog(QDialog):
         self._populating = False
         self._populate_profiles()
 
+        # Apply theme and listen for changes
+        theme.get_notifier().theme_changed.connect(self.apply_theme)
+        self.apply_theme()
+
+    def apply_theme(self) -> None:
+        t = theme.current_theme()
+        self.setStyleSheet(
+            f"QDialog {{ background: {t['dialog_bg']}; color: {t['text']}; }}"
+            f"QGroupBox {{ color: {t['text']}; border: 1px solid {t['border']};"
+            f"  border-radius: 4px; margin-top: 8px; padding-top: 14px; }}"
+            f"QGroupBox::title {{ subcontrol-origin: margin; left: 8px;"
+            f"  padding: 0 4px; color: {t['text']}; }}"
+            f"QLabel {{ color: {t['text']}; }}"
+            f"QLineEdit {{"
+            f"  background: {t['panel_bg']}; color: {t['text']};"
+            f"  border: 1px solid {t['border']}; border-radius: 4px;"
+            f"  padding: 4px 8px;"
+            f"}}"
+            f"QComboBox {{"
+            f"  background: {t['panel_bg']}; color: {t['text']};"
+            f"  border: 1px solid {t['border']}; border-radius: 4px;"
+            f"  padding: 4px 8px;"
+            f"}}"
+            f"QComboBox::drop-down {{ border: none; }}"
+            f"QComboBox QAbstractItemView {{"
+            f"  background: {t['panel_bg']}; color: {t['text']};"
+            f"  selection-background-color: {t['button_bg']};"
+            f"}}"
+            f"QSpinBox {{"
+            f"  background: {t['panel_bg']}; color: {t['text']};"
+            f"  border: 1px solid {t['border']}; border-radius: 4px;"
+            f"  padding: 4px 8px;"
+            f"}}"
+            f"QPushButton {{"
+            f"  background: {t['button_bg']}; color: {t['text']}; border: none;"
+            f"  padding: 6px 12px; border-radius: 4px; min-width: 70px;"
+            f"}}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+            f"QCheckBox {{ color: {t['text']}; }}"
+        )
+        self._info_label.setStyleSheet(f"color: {t['text_muted']}; font-size: 10px;")
+        self._llm_status.setStyleSheet(f"font-size: 10px; color: {t['text']};")
+        self._update_llm_status()
+
     def _populate_profiles(self) -> None:
         """Fill the profile combo and select the active one."""
         self._populating = True
@@ -244,14 +290,17 @@ class CoachSettingsDialog(QDialog):
         self._model.setText(model)
 
     def _update_llm_status(self) -> None:
+        t = theme.current_theme()
+        text_color = t['text']
+        muted_color = t['text_muted']
         if self._analyzer.llm.is_configured:
             self._llm_status.setText(
                 f"<span style='color:#00cc66'>Configured:</span> "
-                f"{self._analyzer.llm.model}"
+                f"<span style='color:{text_color}'>{self._analyzer.llm.model}</span>"
             )
         else:
             self._llm_status.setText(
-                "<span style='color:#888'>Not configured — coach runs offline only</span>"
+                f"<span style='color:{muted_color}'>Not configured — coach runs offline only</span>"
             )
         self._llm_status.setTextFormat(Qt.RichText)
 
