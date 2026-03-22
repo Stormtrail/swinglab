@@ -1,6 +1,6 @@
 """Control panel with Record, Playback, and Settings buttons."""
 
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel, QComboBox
 from PySide6.QtCore import Signal, Qt
 
 from . import theme
@@ -14,6 +14,8 @@ class ControlsWidget(QWidget):
     calibrate_clicked = Signal()
     details_clicked = Signal(bool)
     settings_clicked = Signal()
+    profile_switched = Signal(str)  # profile_id
+    coach_settings_clicked = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -40,6 +42,26 @@ class ControlsWidget(QWidget):
         self._details_btn.setCheckable(True)
         self._details_btn.clicked.connect(self._on_details_toggle)
         layout.addWidget(self._details_btn)
+
+        # Separator before player profile section
+        sep = QLabel("|")
+        sep.setStyleSheet("color: #555; padding: 0 4px;")
+        layout.addWidget(sep)
+
+        # Player profile quick-switch dropdown
+        self._profile_combo = QComboBox()
+        self._profile_combo.setMinimumWidth(110)
+        self._profile_combo.setMaximumWidth(170)
+        self._profile_combo.setToolTip("Switch player profile")
+        self._profile_combo.currentIndexChanged.connect(self._on_profile_combo)
+        layout.addWidget(self._profile_combo)
+        self._populating_profiles = False
+
+        self._coach_settings_btn = QPushButton("Coach")
+        self._coach_settings_btn.setCursor(Qt.PointingHandCursor)
+        self._coach_settings_btn.setToolTip("Swing Coach settings & player profiles")
+        self._coach_settings_btn.clicked.connect(self.coach_settings_clicked.emit)
+        layout.addWidget(self._coach_settings_btn)
 
         self._settings_btn = QPushButton("\u2699")
         self._settings_btn.setFixedSize(32, 32)
@@ -80,6 +102,25 @@ class ControlsWidget(QWidget):
         self._playback_btn.setEnabled(not active)
         self._playback_btn.setText("In Review..." if active else "Swing Replay...")
 
+    def set_profiles(self, profiles: list, active_id: str) -> None:
+        """Populate the profile quick-switch dropdown."""
+        self._populating_profiles = True
+        self._profile_combo.clear()
+        select_idx = 0
+        for i, p in enumerate(profiles):
+            self._profile_combo.addItem(p.name, p.id)
+            if p.id == active_id:
+                select_idx = i
+        self._profile_combo.setCurrentIndex(select_idx)
+        self._populating_profiles = False
+
+    def _on_profile_combo(self, index: int) -> None:
+        if self._populating_profiles or index < 0:
+            return
+        pid = self._profile_combo.itemData(index)
+        if pid is not None:
+            self.profile_switched.emit(pid)
+
     def apply_theme(self) -> None:
         t = theme.current_theme()
         is_dark = theme.current_mode() == theme.ThemeMode.DARK
@@ -95,3 +136,14 @@ class ControlsWidget(QWidget):
                 f" border: none; border-radius: 16px; font-size: 18px; }}"
                 f"QPushButton:hover {{ background: {t['button_hover']}; }}"
             )
+        self._coach_settings_btn.setStyleSheet(
+            f"QPushButton {{ background: {t['button_bg']}; color: {t['text']};"
+            f" border: 1px solid {t['text_muted']}; border-radius: 4px;"
+            f" font-size: 11px; padding: 4px 8px; }}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+        )
+        self._profile_combo.setStyleSheet(
+            f"QComboBox {{ background: {t['button_bg']}; color: {t['text']};"
+            f" border: 1px solid {t['text_muted']}; border-radius: 4px;"
+            f" font-size: 11px; padding: 2px 6px; }}"
+        )
