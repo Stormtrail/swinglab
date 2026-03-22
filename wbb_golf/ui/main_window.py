@@ -204,7 +204,7 @@ class MainWindow(QMainWindow):
         self._controls.settings_clicked.connect(self._on_settings)
 
         # Coach panel settings + profile switching (from controls bar and coach panel)
-        self._controls.coach_settings_clicked.connect(self._on_coach_settings)
+        self._controls.add_player_clicked.connect(self._on_add_player)
         self._controls.profile_switched.connect(self._on_profile_switched)
         self._viz_tabs.coach_panel.settings_requested.connect(self._on_coach_settings)
         self._viz_tabs.coach_panel.profile_switched.connect(self._on_profile_switched)

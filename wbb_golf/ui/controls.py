@@ -15,6 +15,7 @@ class ControlsWidget(QWidget):
     details_clicked = Signal(bool)
     settings_clicked = Signal()
     profile_switched = Signal(str)  # profile_id
+    add_player_clicked = Signal()
     coach_settings_clicked = Signal()
 
     def __init__(self, parent=None):
@@ -25,6 +26,22 @@ class ControlsWidget(QWidget):
         # Brand label
         self._brand = QLabel("Shanktuary Swing Lab")
         layout.addWidget(self._brand)
+
+        # Add Player button — prominent, always visible
+        self._add_player_btn = QPushButton("+ Add Player")
+        self._add_player_btn.setCursor(Qt.PointingHandCursor)
+        self._add_player_btn.setToolTip("Create a new player profile")
+        self._add_player_btn.clicked.connect(self.add_player_clicked.emit)
+        layout.addWidget(self._add_player_btn)
+
+        # Player profile dropdown
+        self._profile_combo = QComboBox()
+        self._profile_combo.setMinimumWidth(130)
+        self._profile_combo.setMaximumWidth(200)
+        self._profile_combo.setToolTip("Switch player profile")
+        self._profile_combo.currentIndexChanged.connect(self._on_profile_combo)
+        layout.addWidget(self._profile_combo)
+        self._populating_profiles = False
 
         self._record_btn = QPushButton("Recording Studio")
         self._record_btn.clicked.connect(self.record_clicked.emit)
@@ -43,25 +60,10 @@ class ControlsWidget(QWidget):
         self._details_btn.clicked.connect(self._on_details_toggle)
         layout.addWidget(self._details_btn)
 
-        # Separator before player profile section
+        # Separator
         sep = QLabel("|")
         sep.setStyleSheet("color: #555; padding: 0 4px;")
         layout.addWidget(sep)
-
-        # Player profile quick-switch dropdown
-        self._profile_combo = QComboBox()
-        self._profile_combo.setMinimumWidth(110)
-        self._profile_combo.setMaximumWidth(170)
-        self._profile_combo.setToolTip("Switch player profile")
-        self._profile_combo.currentIndexChanged.connect(self._on_profile_combo)
-        layout.addWidget(self._profile_combo)
-        self._populating_profiles = False
-
-        self._coach_settings_btn = QPushButton("Coach")
-        self._coach_settings_btn.setCursor(Qt.PointingHandCursor)
-        self._coach_settings_btn.setToolTip("Swing Coach settings & player profiles")
-        self._coach_settings_btn.clicked.connect(self.coach_settings_clicked.emit)
-        layout.addWidget(self._coach_settings_btn)
 
         self._settings_btn = QPushButton("\u2699")
         self._settings_btn.setFixedSize(32, 32)
@@ -106,12 +108,17 @@ class ControlsWidget(QWidget):
         """Populate the profile quick-switch dropdown."""
         self._populating_profiles = True
         self._profile_combo.clear()
-        select_idx = 0
-        for i, p in enumerate(profiles):
-            self._profile_combo.addItem(p.name, p.id)
-            if p.id == active_id:
-                select_idx = i
-        self._profile_combo.setCurrentIndex(select_idx)
+        if not profiles:
+            self._profile_combo.addItem("No players yet")
+            self._profile_combo.setEnabled(False)
+        else:
+            self._profile_combo.setEnabled(True)
+            select_idx = 0
+            for i, p in enumerate(profiles):
+                self._profile_combo.addItem(p.name, p.id)
+                if p.id == active_id:
+                    select_idx = i
+            self._profile_combo.setCurrentIndex(select_idx)
         self._populating_profiles = False
 
     def _on_profile_combo(self, index: int) -> None:
@@ -136,11 +143,11 @@ class ControlsWidget(QWidget):
                 f" border: none; border-radius: 16px; font-size: 18px; }}"
                 f"QPushButton:hover {{ background: {t['button_hover']}; }}"
             )
-        self._coach_settings_btn.setStyleSheet(
-            f"QPushButton {{ background: {t['button_bg']}; color: {t['text']};"
-            f" border: 1px solid {t['text_muted']}; border-radius: 4px;"
-            f" font-size: 11px; padding: 4px 8px; }}"
-            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+        self._add_player_btn.setStyleSheet(
+            f"QPushButton {{ background: #2a6e2a; color: #ffffff;"
+            f" border: 1px solid #3a8e3a; border-radius: 4px;"
+            f" font-size: 11px; padding: 4px 10px; font-weight: bold; }}"
+            f"QPushButton:hover {{ background: #3a8e3a; }}"
         )
         self._profile_combo.setStyleSheet(
             f"QComboBox {{ background: {t['button_bg']}; color: {t['text']};"
