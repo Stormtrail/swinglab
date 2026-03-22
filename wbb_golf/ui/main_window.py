@@ -208,6 +208,7 @@ class MainWindow(QMainWindow):
         self._controls.profile_switched.connect(self._on_profile_switched)
         self._viz_tabs.coach_panel.settings_requested.connect(self._on_coach_settings)
         self._viz_tabs.coach_panel.profile_switched.connect(self._on_profile_switched)
+        self._viz_tabs.coach_panel.add_player_requested.connect(self._on_add_player)
         self._refresh_profile_ui()
 
         # Shot history replay
@@ -1247,6 +1248,16 @@ class MainWindow(QMainWindow):
         dlg.profile_changed.connect(self._on_profile_changed)
         dlg.exec()
 
+    def _on_add_player(self) -> None:
+        """Quick-add a new player profile from the coach panel '+' button."""
+        from PySide6.QtWidgets import QInputDialog
+        name, ok = QInputDialog.getText(self, "New Player Profile", "Player name:")
+        if not ok or not name.strip():
+            return
+        profile = self._profile_store.add(name.strip())
+        self._apply_profile(profile)
+        self._refresh_profile_ui()
+
     def _on_profile_changed(self, profile) -> None:
         """Called when a profile is created, edited, or deleted in the dialog."""
         self._apply_profile(profile)
@@ -1269,9 +1280,12 @@ class MainWindow(QMainWindow):
     def _refresh_profile_ui(self) -> None:
         """Sync the profile dropdowns (controls bar + coach panel) with the store."""
         profiles = self._profile_store.profiles
-        active_id = self._profile_store.active.id
-        self._controls.set_profiles(profiles, active_id)
-        self._viz_tabs.coach_panel.set_profiles(profiles, active_id)
+        active = self._profile_store.active
+        self._controls.set_profiles(profiles, active.id)
+        self._viz_tabs.coach_panel.set_profiles(profiles, active.id)
+        self._viz_tabs.coach_panel.set_active_profile(
+            active.name, active.gender, active.handicap, active.active_club,
+        )
 
     def _on_settings(self) -> None:
         """Open the settings dialog."""

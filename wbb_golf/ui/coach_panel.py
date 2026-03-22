@@ -94,6 +94,7 @@ class CoachPanel(QWidget):
 
     settings_requested = Signal()
     profile_switched = Signal(str)  # profile_id
+    add_player_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -116,6 +117,14 @@ class CoachPanel(QWidget):
         self._profile_combo.currentIndexChanged.connect(self._on_profile_combo)
         header.addWidget(self._profile_combo)
 
+        # Add Player button
+        self._add_player_btn = QPushButton("+")
+        self._add_player_btn.setFixedSize(24, 24)
+        self._add_player_btn.setCursor(Qt.PointingHandCursor)
+        self._add_player_btn.setToolTip("Add new player profile")
+        self._add_player_btn.clicked.connect(self.add_player_requested)
+        header.addWidget(self._add_player_btn)
+
         header.addStretch()
 
         self._score_label = QLabel("")
@@ -129,6 +138,15 @@ class CoachPanel(QWidget):
         header.addWidget(gear_btn)
 
         self._layout.addLayout(header)
+
+        # Player info card
+        self._player_info = QLabel("")
+        self._player_info.setStyleSheet(
+            "font-size: 11px; color: #aaa; padding: 4px 6px;"
+            " background: #1a1a1a; border-radius: 4px; border: 1px solid #333;"
+        )
+        self._player_info.setVisible(False)
+        self._layout.addWidget(self._player_info)
 
         # Club label
         self._club_label = QLabel("")
@@ -170,6 +188,15 @@ class CoachPanel(QWidget):
         self._profile_combo.setCurrentIndex(select_idx)
         self._populating_profiles = False
 
+    def set_active_profile(self, name: str, gender: str, handicap: int,
+                           active_club: str) -> None:
+        """Display the active player's info card below the header."""
+        club_display = active_club.replace("_", " ").title()
+        self._player_info.setText(
+            f"{name}  |  {gender.title()}  |  Handicap {handicap}  |  {club_display}"
+        )
+        self._player_info.setVisible(True)
+
     def _on_profile_combo(self, index: int) -> None:
         if self._populating_profiles or index < 0:
             return
@@ -186,6 +213,17 @@ class CoachPanel(QWidget):
             f" padding: 2px 6px; font-size: 11px; }}"
             f"QComboBox::drop-down {{ border: none; }}"
             f"QComboBox::down-arrow {{ image: none; border: none; }}"
+        )
+        self._add_player_btn.setStyleSheet(
+            f"QPushButton {{ background: {t['button_bg']}; color: {t['text']};"
+            f" border: 1px solid {t['text_muted']}; border-radius: 4px;"
+            f" font-size: 14px; font-weight: bold; }}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+        )
+        self._player_info.setStyleSheet(
+            f"font-size: 11px; color: {t['text_muted']}; padding: 4px 6px;"
+            f" background: {t['button_bg']}; border-radius: 4px;"
+            f" border: 1px solid {t['text_muted']};"
         )
 
     def _clear_content(self) -> None:
