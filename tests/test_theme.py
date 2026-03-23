@@ -6,9 +6,17 @@ import pytest
 
 from wbb_golf.ui import theme
 from wbb_golf.ui.theme import (
-    ThemeMode, DARK_PALETTE, LIGHT_PALETTE,
+    ThemeMode, DARK_PALETTE, LIGHT_PALETTE, MASTERS_PALETTE,
     current_mode, current_theme, set_mode, toggle, get_notifier,
+    available_themes, THEME_LABELS,
 )
+
+
+ALL_PALETTES = {
+    "DARK": DARK_PALETTE,
+    "LIGHT": LIGHT_PALETTE,
+    "MASTERS": MASTERS_PALETTE,
+}
 
 
 def _reset_to_dark():
@@ -25,29 +33,43 @@ def _reset_theme():
 
 
 class TestPaletteCompleteness:
-    """Both palettes must have the same set of keys."""
+    """All palettes must have the same set of keys."""
 
     def test_same_keys(self):
-        assert set(DARK_PALETTE.keys()) == set(LIGHT_PALETTE.keys())
+        keys = set(DARK_PALETTE.keys())
+        for name, palette in ALL_PALETTES.items():
+            assert set(palette.keys()) == keys, f"{name} keys mismatch"
 
     def test_all_values_are_strings(self):
-        for key, val in DARK_PALETTE.items():
-            assert isinstance(val, str), f"DARK[{key}] is not str"
-        for key, val in LIGHT_PALETTE.items():
-            assert isinstance(val, str), f"LIGHT[{key}] is not str"
+        for name, palette in ALL_PALETTES.items():
+            for key, val in palette.items():
+                assert isinstance(val, str), f"{name}[{key}] is not str"
 
     def test_all_values_start_with_hash(self):
-        for key, val in DARK_PALETTE.items():
-            assert val.startswith("#"), f"DARK[{key}]={val} missing #"
-        for key, val in LIGHT_PALETTE.items():
-            assert val.startswith("#"), f"LIGHT[{key}]={val} missing #"
+        for name, palette in ALL_PALETTES.items():
+            for key, val in palette.items():
+                assert val.startswith("#"), f"{name}[{key}]={val} missing #"
 
     def test_minimum_roles(self):
         required = {
             "window_bg", "panel_bg", "surface", "border", "text",
             "button_bg", "plot_bg", "plot_fg", "canvas_bg",
         }
-        assert required.issubset(DARK_PALETTE.keys())
+        for name, palette in ALL_PALETTES.items():
+            assert required.issubset(palette.keys()), f"{name} missing roles"
+
+
+class TestAvailableThemes:
+
+    def test_returns_all_modes(self):
+        modes = available_themes()
+        assert ThemeMode.DARK in modes
+        assert ThemeMode.LIGHT in modes
+        assert ThemeMode.MASTERS in modes
+
+    def test_all_modes_have_labels(self):
+        for mode in available_themes():
+            assert mode in THEME_LABELS
 
 
 class TestDefaultMode:
@@ -61,16 +83,16 @@ class TestDefaultMode:
 
 class TestToggle:
 
-    def test_toggle_switches_to_light(self):
-        toggle()
-        assert current_mode() == ThemeMode.LIGHT
-        assert current_theme() is LIGHT_PALETTE
+    def test_toggle_cycles_through_all_themes(self):
+        modes = available_themes()
+        for expected in modes[1:] + [modes[0]]:
+            toggle()
+            assert current_mode() == expected
 
-    def test_toggle_twice_returns_to_dark(self):
-        toggle()
-        toggle()
+    def test_toggle_full_cycle_returns_to_start(self):
+        for _ in available_themes():
+            toggle()
         assert current_mode() == ThemeMode.DARK
-        assert current_theme() is DARK_PALETTE
 
 
 class TestSetMode:
@@ -78,6 +100,11 @@ class TestSetMode:
     def test_set_light(self):
         set_mode(ThemeMode.LIGHT)
         assert current_mode() == ThemeMode.LIGHT
+
+    def test_set_masters(self):
+        set_mode(ThemeMode.MASTERS)
+        assert current_mode() == ThemeMode.MASTERS
+        assert current_theme() is MASTERS_PALETTE
 
     def test_set_same_mode_is_noop(self):
         """Setting the same mode should not emit signal."""
@@ -110,6 +137,20 @@ class TestPersistence:
         theme._current_mode = ThemeMode.DARK
         theme._load()
         assert current_mode() == ThemeMode.LIGHT
+
+    def test_save_and_load_masters(self, tmp_path, monkeypatch):
+        config_file = tmp_path / "theme.json"
+        monkeypatch.setattr(theme, "_CONFIG_DIR", tmp_path)
+        monkeypatch.setattr(theme, "_CONFIG_FILE", config_file)
+
+        set_mode(ThemeMode.MASTERS)
+
+        data = json.loads(config_file.read_text())
+        assert data["mode"] == "masters"
+
+        theme._current_mode = ThemeMode.DARK
+        theme._load()
+        assert current_mode() == ThemeMode.MASTERS
 
     def test_load_missing_file_defaults_dark(self, tmp_path, monkeypatch):
         monkeypatch.setattr(theme, "_CONFIG_FILE", tmp_path / "nonexistent.json")

@@ -72,12 +72,16 @@ class ControlsWidget(QWidget):
         self._settings_btn.clicked.connect(self.settings_clicked.emit)
         layout.addWidget(self._settings_btn)
 
-        self._theme_btn = QPushButton()
-        self._theme_btn.setFixedSize(32, 32)
-        self._theme_btn.setCursor(Qt.PointingHandCursor)
-        self._theme_btn.setToolTip("Toggle light/dark mode")
-        self._theme_btn.clicked.connect(theme.toggle)
-        layout.addWidget(self._theme_btn)
+        self._theme_combo = QComboBox()
+        self._theme_combo.setMinimumWidth(90)
+        self._theme_combo.setMaximumWidth(120)
+        self._theme_combo.setCursor(Qt.PointingHandCursor)
+        self._theme_combo.setToolTip("Select color theme")
+        self._switching_theme = False
+        for mode in theme.available_themes():
+            self._theme_combo.addItem(theme.THEME_LABELS[mode], mode.value)
+        self._theme_combo.currentIndexChanged.connect(self._on_theme_combo)
+        layout.addWidget(self._theme_combo)
 
         self._status = QLabel("Disconnected")
         self._status.setStyleSheet("color: gray; padding-left: 10px;")
@@ -128,29 +132,41 @@ class ControlsWidget(QWidget):
         if pid is not None:
             self.profile_switched.emit(pid)
 
+    def _on_theme_combo(self, index: int) -> None:
+        if self._switching_theme or index < 0:
+            return
+        mode_val = self._theme_combo.itemData(index)
+        if mode_val is not None:
+            theme.set_mode(theme.ThemeMode(mode_val))
+
     def apply_theme(self) -> None:
         t = theme.current_theme()
-        is_dark = theme.current_mode() == theme.ThemeMode.DARK
         self._brand.setStyleSheet(
             f"font-size: 13px; font-weight: bold; color: {t['text']};"
             f" padding-right: 10px;"
         )
-        icon = "\u263e" if is_dark else "\u2600"  # moon / sun
-        self._theme_btn.setText(icon)
-        for btn in (self._theme_btn, self._settings_btn):
-            btn.setStyleSheet(
-                f"QPushButton {{ background: {t['button_bg']}; color: {t['text']};"
-                f" border: none; border-radius: 16px; font-size: 18px; }}"
-                f"QPushButton:hover {{ background: {t['button_hover']}; }}"
-            )
+        # Sync theme combo selection without triggering set_mode again.
+        self._switching_theme = True
+        for i in range(self._theme_combo.count()):
+            if self._theme_combo.itemData(i) == theme.current_mode().value:
+                self._theme_combo.setCurrentIndex(i)
+                break
+        self._switching_theme = False
+        self._settings_btn.setStyleSheet(
+            f"QPushButton {{ background: {t['button_bg']}; color: {t['text']};"
+            f" border: none; border-radius: 16px; font-size: 18px; }}"
+            f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+        )
+        combo_style = (
+            f"QComboBox {{ background: {t['button_bg']}; color: {t['text']};"
+            f" border: 1px solid {t['text_muted']}; border-radius: 4px;"
+            f" font-size: 11px; padding: 2px 6px; }}"
+        )
+        self._theme_combo.setStyleSheet(combo_style)
         self._add_player_btn.setStyleSheet(
             f"QPushButton {{ background: #2a6e2a; color: #ffffff;"
             f" border: 1px solid #3a8e3a; border-radius: 4px;"
             f" font-size: 11px; padding: 4px 10px; font-weight: bold; }}"
             f"QPushButton:hover {{ background: #3a8e3a; }}"
         )
-        self._profile_combo.setStyleSheet(
-            f"QComboBox {{ background: {t['button_bg']}; color: {t['text']};"
-            f" border: 1px solid {t['text_muted']}; border-radius: 4px;"
-            f" font-size: 11px; padding: 2px 6px; }}"
-        )
+        self._profile_combo.setStyleSheet(combo_style)

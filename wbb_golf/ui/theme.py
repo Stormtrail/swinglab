@@ -1,4 +1,7 @@
-"""Centralized light/dark theme system with persistence and change notification."""
+"""Centralized theme system with persistence and change notification.
+
+Supports named themes (dark, light, masters) with a palette registry.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +15,7 @@ from PySide6.QtCore import QObject, Signal
 class ThemeMode(Enum):
     DARK = "dark"
     LIGHT = "light"
+    MASTERS = "masters"
 
 
 DARK_PALETTE: dict[str, str] = {
@@ -72,6 +76,49 @@ LIGHT_PALETTE: dict[str, str] = {
     "scrollbar_handle": "#b0b0c8",
 }
 
+# Augusta National-inspired palette — deep greens with gold/yellow accents.
+MASTERS_PALETTE: dict[str, str] = {
+    "window_bg": "#0b2618",
+    "panel_bg": "#0f3322",
+    "surface": "#14402b",
+    "border": "#1e6b42",
+    "border_hover": "#28865a",
+    "splitter": "#1a5538",
+    "splitter_hover": "#28865a",
+    "text": "#fff8e1",
+    "text_secondary": "#c8d8b0",
+    "text_muted": "#8aaa78",
+    "text_placeholder": "#6e8e5e",
+    "button_bg": "#1a5538",
+    "button_hover": "#237048",
+    "button_active": "#2a8855",
+    "input_bg": "#0f3322",
+    "sidebar_bg": "#0a2015",
+    "toolbar_bg": "#0b2618",
+    "brand_color": "#ffc72c",
+    "accent": "#ffd54f",
+    "plot_bg": "#061a0f",
+    "plot_fg": "#fff8e1",
+    "plot_grid": "#1a5538",
+    "canvas_bg": "#061a0f",
+    "dialog_bg": "#0e2e1e",
+    "scrollbar_bg": "#0f3322",
+    "scrollbar_handle": "#1e6b42",
+}
+
+_PALETTES: dict[ThemeMode, dict[str, str]] = {
+    ThemeMode.DARK: DARK_PALETTE,
+    ThemeMode.LIGHT: LIGHT_PALETTE,
+    ThemeMode.MASTERS: MASTERS_PALETTE,
+}
+
+# Display labels for the theme selector UI.
+THEME_LABELS: dict[ThemeMode, str] = {
+    ThemeMode.DARK: "Dark",
+    ThemeMode.LIGHT: "Light",
+    ThemeMode.MASTERS: "Masters",
+}
+
 _CONFIG_DIR = Path.home() / ".config" / "shanktuary"
 _CONFIG_FILE = _CONFIG_DIR / "theme.json"
 
@@ -99,7 +146,12 @@ def current_mode() -> ThemeMode:
 
 
 def current_theme() -> dict[str, str]:
-    return DARK_PALETTE if _current_mode == ThemeMode.DARK else LIGHT_PALETTE
+    return _PALETTES[_current_mode]
+
+
+def available_themes() -> list[ThemeMode]:
+    """Return all registered theme modes in display order."""
+    return [ThemeMode.DARK, ThemeMode.LIGHT, ThemeMode.MASTERS]
 
 
 def set_mode(mode: ThemeMode) -> None:
@@ -112,8 +164,9 @@ def set_mode(mode: ThemeMode) -> None:
 
 
 def toggle() -> None:
-    new = ThemeMode.LIGHT if _current_mode == ThemeMode.DARK else ThemeMode.DARK
-    set_mode(new)
+    modes = available_themes()
+    idx = modes.index(_current_mode)
+    set_mode(modes[(idx + 1) % len(modes)])
 
 
 def _save() -> None:
