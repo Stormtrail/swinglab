@@ -4,6 +4,7 @@ import glob
 import logging
 import os
 import sys
+import time
 
 log = logging.getLogger("shanktuary.main")
 
@@ -15,8 +16,8 @@ from ..board.base import (
     BoardOrientation, get_board_dimensions, remap_for_orientation,
 )
 from ..board.simulator import SimulatorBackend
-from ..processing.cop import CoPCalculator, BodyWeightNormalizer, CoPStabilityMetric
-from ..processing.swing import SwingDetector
+from ..processing.cop import CoPCalculator, CoPSample, BodyWeightNormalizer, CoPStabilityMetric
+from ..processing.swing import SwingDetector, SwingPhase
 from ..processing.velocity import VelocityCalculator
 from ..processing.stance import StanceCalibrator, CalibrationState
 from ..processing.compression import CompressionCalculator
@@ -101,6 +102,7 @@ class MainWindow(QMainWindow):
         self._last_nova_values: dict = {}
         self._last_pose_values: dict = {}
         self._review_ctrl: ReviewController | None = None
+        self._review_force_samples: list | None = None
 
         # Auto-trigger state
         self._udp_trigger: NovaUDPTriggerThread | None = None if _NOVA_AVAILABLE else None
@@ -617,6 +619,12 @@ class MainWindow(QMainWindow):
                 video_paths[cam_id] = vp
 
         if video_paths:
+            # Review mode: sync force data to video frame position
+            # instead of letting PlaybackController run independently
+            self._review_force_samples = samples
+            if self._playback is not None:
+                self._playback.stop()
+                self._playback = None
             self._enter_review_from_files(video_paths)
         else:
             # Legacy single-video forward playback
@@ -1119,7 +1127,7 @@ class MainWindow(QMainWindow):
             self._viz_tabs.show_review_frame(rf.camera_id, rf.image, rf.landmarks)
 
     def _on_review_position(self, current: int, total: int) -> None:
-        """Update transport bar position."""
+        """Update transport bar position and sync force data to video frame."""
         rv = self._viz_tabs.recording_view
         cp = self._viz_tabs.camera_panel
         tb = rv.transport if rv is not None else cp.transport
@@ -1129,6 +1137,39 @@ class MainWindow(QMainWindow):
             tb.set_playing(
                 self._review_ctrl.is_playing if self._review_ctrl else False
             )
+
+        # Sync force data visualization to the current video frame
+        sample = self._force_sample_for_frame(current, total)
+        if sample is not None:
+            # Restamp to wall-clock time so trail rendering works
+            sample = CoPSample(
+                cop_x=sample.cop_x, cop_y=sample.cop_y,
+                total_kg=sample.total_kg,
+                pct_left=sample.pct_left, pct_right=sample.pct_right,
+                pct_front=sample.pct_front, pct_back=sample.pct_back,
+                timestamp=time.monotonic(),
+                raw=sample.raw,
+                left_kg=sample.left_kg, right_kg=sample.right_kg,
+                left_pct_front=sample.left_pct_front,
+                left_pct_back=sample.left_pct_back,
+                right_pct_front=sample.right_pct_front,
+                right_pct_back=sample.right_pct_back,
+                force_bw=sample.force_bw,
+            )
+            phase = SwingPhase.IDLE
+            self._viz_tabs.update(sample, phase)
+            self._weight_bars.update_data(sample)
+
+    def _force_sample_for_frame(self, frame_index: int, total_frames: int):
+        """Map a video frame index to the corresponding force data sample."""
+        samples = self._review_force_samples
+        if not samples or total_frames <= 0:
+            return None
+        # Linear mapping: fraction through video → same fraction through force data
+        frac = frame_index / max(total_frames - 1, 1)
+        idx = int(frac * (len(samples) - 1))
+        idx = max(0, min(idx, len(samples) - 1))
+        return samples[idx]
 
     def _on_review_finished(self) -> None:
         """Playback reached end."""
@@ -1144,6 +1185,7 @@ class MainWindow(QMainWindow):
         if self._review_ctrl is not None:
             self._review_ctrl.release()
             self._review_ctrl = None
+        self._review_force_samples = None
         self._viz_tabs.exit_review()
         self._controls.set_review_mode(False)
 
@@ -1557,6 +1599,7 @@ class MainWindow(QMainWindow):
         if self._review_ctrl is not None:
             self._review_ctrl.release()
             self._review_ctrl = None
+        self._review_force_samples = None
         if self._viz_tabs.is_recording_mode:
             self._viz_tabs.exit_recording_mode()
         if self._camera_mgr is not None:
