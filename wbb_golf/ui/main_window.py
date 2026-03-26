@@ -571,6 +571,7 @@ class MainWindow(QMainWindow):
         self._controls.set_status("Board powered off", "#00cc66")
 
     def _on_calibrate(self) -> None:
+        self._details_drawer.setVisible(True)
         self._stance_calib.start()
         self._weight_bars.set_calibration_instruction(self._stance_calib.instruction)
 
