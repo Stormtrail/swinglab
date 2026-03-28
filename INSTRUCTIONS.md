@@ -1,5 +1,7 @@
 # Shanktuary Swing Lab — User Guide
 
+> **First time here?** See [QUICKSTART.md](QUICKSTART.md) for a 60-second getting-started guide.
+
 ## What Is It?
 
 Shanktuary Swing Lab is a real-time golf swing analyzer. It reads force data from Wii Balance Boards, streams video from USB cameras with pose detection, and connects to Nova launch monitors — all in one dashboard.

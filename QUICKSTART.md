@@ -1,0 +1,62 @@
+# SwingLab Quickstart
+
+**New here? Start with the simulator — no hardware needed.**
+
+---
+
+## Try It in 60 Seconds (No Hardware)
+
+**1. Install dependencies:**
+```bash
+pip install -r requirements.txt
+```
+
+**2. Launch in simulator mode:**
+```bash
+python run.py --simulate
+```
+
+The app opens with synthetic force data — you can explore every panel, record a
+swing, and review playback without any hardware connected.
+
+---
+
+## First Swing Walkthrough
+
+Once the app is open (simulator or real hardware):
+
+1. **Calibrate** — Click **Calibrate** in the toolbar. Stand off the plate (or let the simulator idle) and click **Calibrate** when prompted.
+2. **Record** — Click **Record**, take your swing, then click **Stop**.
+3. **Review** — Click **Review** to open the playback panel. Scrub through the force trace and video side by side.
+
+That's it. Those three steps are the core loop.
+
+---
+
+## Connect Real Hardware
+
+### Wii Balance Board (Windows)
+
+1. Press the red sync button on the underside of the board.
+2. In the app toolbar, click **Pair** and follow the Bluetooth pairing dialog.
+3. Click **Connect** — the status bar turns green when live.
+
+### Custom Force Plate (USB)
+
+1. Flash the ESP32 firmware: see [docs/no-solder-build-guide.md](docs/no-solder-build-guide.md) for build instructions and flashing steps.
+2. Plug the board into USB.
+3. The app auto-detects the serial port on startup.
+
+### Wiring reference
+
+See [docs/wiring-guide.md](docs/wiring-guide.md) for full load cell and ADS1256 wiring diagrams.
+
+---
+
+## Full Documentation
+
+| Doc | Contents |
+|-----|----------|
+| [INSTRUCTIONS.md](INSTRUCTIONS.md) | Complete user guide — all panels, shortcuts, calibration, review |
+| [docs/no-solder-build-guide.md](docs/no-solder-build-guide.md) | Hardware build — ESP32, ADS1256, load cells |
+| [docs/wiring-guide.md](docs/wiring-guide.md) | Wiring diagrams and pinouts |
