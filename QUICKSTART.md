@@ -38,8 +38,8 @@ That's it. Those three steps are the core loop.
 ### Wii Balance Board (Windows)
 
 1. Press the red sync button on the underside of the board.
-2. In the app toolbar, click **Pair** and follow the Bluetooth pairing dialog.
-3. Click **Connect** — the status bar turns green when live.
+2. In the app toolbar, click **Pair Board** and follow the Bluetooth pairing dialog.
+3. Click **Connect Board** — the status bar turns green when live.
 
 ### Custom Force Plate (USB)
 
