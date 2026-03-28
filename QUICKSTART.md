@@ -38,14 +38,14 @@ That's it. Those three steps are the core loop.
 ### Wii Balance Board (Windows)
 
 1. Press the red sync button on the underside of the board.
-2. In the app toolbar, click **Pair Board** and follow the Bluetooth pairing dialog.
+2. Open **Settings** (gear icon in the toolbar), then click **Pair Board** and follow the Bluetooth pairing dialog.
 3. Click **Connect Board** — the status bar turns green when live.
 
 ### Custom Force Plate (USB)
 
 1. Flash the ESP32 firmware: see [docs/no-solder-build-guide.md](docs/no-solder-build-guide.md) for build instructions and flashing steps.
 2. Plug the board into USB.
-3. The app auto-detects the serial port on startup.
+3. Open **Settings** and click **Connect Board** — the app auto-detects the serial port.
 
 ### Wiring reference
 
