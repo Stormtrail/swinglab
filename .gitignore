@@ -21,3 +21,4 @@ venv/
 .claude/
 .runtime/
 .mcp.json
+.beads/
