@@ -25,9 +25,9 @@ swing, and review playback without any hardware connected.
 
 Once the app is open (simulator or real hardware):
 
-1. **Calibrate** — Click **Calibrate** in the toolbar. Stand off the plate (or let the simulator idle) and click **Calibrate** when prompted.
-2. **Record** — Click **Record**, take your swing, then click **Stop**.
-3. **Review** — Click **Review** to open the playback panel. Scrub through the force trace and video side by side.
+1. **Calibrate** — Click **Calibrate Stance** in the toolbar and follow the on-screen instructions.
+2. **Record** — Click **Recording Studio**, then **Start Recording**. Take your swing, then click **Stop Recording**.
+3. **Review** — Review mode opens automatically. Use Space to play, arrow keys to step frame-by-frame, or drag the slider to scrub.
 
 That's it. Those three steps are the core loop.
 
