@@ -38,13 +38,16 @@ class SwingDetector:
 
     # Minimum time in each phase (seconds) to avoid noise transitions
     MIN_PHASE_DURATION = 0.1
+    # Sustained time pct_right must stay above BACKSWING_THRESHOLD to exit ADDRESS
+    ADDRESS_SUSTAIN = 0.15
 
     def __init__(self) -> None:
         self._phase = SwingPhase.IDLE
-        self._filter_lr = LowPassFilter(alpha=0.15)
+        self._filter_lr = LowPassFilter(alpha=0.10)
         self._phase_enter_time = 0.0
         self._prev_pct_right = 50.0
         self._peak_right = 0.0
+        self._above_threshold_since: float | None = None
 
     def reset(self) -> None:
         self._phase = SwingPhase.IDLE
@@ -52,6 +55,7 @@ class SwingDetector:
         self._phase_enter_time = 0.0
         self._prev_pct_right = 50.0
         self._peak_right = 0.0
+        self._above_threshold_since = None
 
     def update(self, sample: CoPSample) -> SwingPhase:
         pct_r = self._filter_lr.update(sample.pct_right)
@@ -63,9 +67,18 @@ class SwingDetector:
                 self._enter(SwingPhase.ADDRESS, t)
 
         elif self._phase == SwingPhase.ADDRESS:
-            if pct_r > self.BACKSWING_THRESHOLD and dt > self.MIN_PHASE_DURATION:
-                self._peak_right = pct_r
-                self._enter(SwingPhase.BACKSWING, t)
+            if sample.total_kg < self.ADDRESS_ENTER_KG:
+                self._enter(SwingPhase.IDLE, t)
+                self._above_threshold_since = None
+            elif pct_r > self.BACKSWING_THRESHOLD:
+                if self._above_threshold_since is None:
+                    self._above_threshold_since = t
+                elif t - self._above_threshold_since >= self.ADDRESS_SUSTAIN:
+                    self._peak_right = pct_r
+                    self._above_threshold_since = None
+                    self._enter(SwingPhase.BACKSWING, t)
+            else:
+                self._above_threshold_since = None
 
         elif self._phase == SwingPhase.BACKSWING:
             self._peak_right = max(self._peak_right, pct_r)

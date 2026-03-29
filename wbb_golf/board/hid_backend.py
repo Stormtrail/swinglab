@@ -40,6 +40,7 @@ EXT_INIT_ADDR1 = 0xA400F0
 EXT_INIT_ADDR2 = 0xA400FB
 EXT_TYPE_ADDR = 0xA400FA    # 6 bytes — extension type identifier
 EXT_CALIB_ADDR = 0xA40024   # 24 bytes — calibration data
+EXT_TEMP_ADDR = 0xA40060    # 2 bytes — factory temperature reference
 
 # Balance Board extension type identifier
 BB_EXT_TYPE = bytes([0x00, 0x00, 0xA4, 0x20, 0x04, 0x02])
@@ -97,6 +98,7 @@ class HidBackend(BoardBackend):
         self._device: hid.device | None = None
         self._calibration: _BoardCalibration | None = None
         self._device_path = device_path
+        self._temp_ref: float = 0.0  # Factory reference temperature
 
     def open(self) -> None:
         self._device = hid.device()
@@ -135,6 +137,11 @@ class HidBackend(BoardBackend):
         cal_data = self._read_register(EXT_CALIB_ADDR, 24)
         if cal_data and len(cal_data) >= 24:
             self._calibration = self._parse_calibration(cal_data)
+
+        # --- Read factory temperature reference ---
+        temp_data = self._read_register(EXT_TEMP_ADDR, 2)
+        if temp_data and len(temp_data) >= 2:
+            self._temp_ref = struct.unpack(">H", temp_data[:2])[0]
 
         # Switch to non-blocking for normal operation
         self._device.set_nonblocking(1)
@@ -281,11 +288,28 @@ class HidBackend(BoardBackend):
         tr, br, tl, bl = struct.unpack(">HHHH", bytes(ext))
 
         if self._calibration:
+            kg_tl = _interpolate_kg(tl, self._calibration.top_left)
+            kg_tr = _interpolate_kg(tr, self._calibration.top_right)
+            kg_bl = _interpolate_kg(bl, self._calibration.bottom_left)
+            kg_br = _interpolate_kg(br, self._calibration.bottom_right)
+
+            # Temperature compensation: correct for drift from factory reference.
+            # The board stores a reference temp at 0xA40060. Current board temp
+            # is embedded in the raw sensor report byte 2 (extension offset).
+            # Correction: ~0.07% per °C deviation from reference.
+            if self._temp_ref > 0:
+                board_temp = ext[7]  # Current temp from extension data
+                delta = board_temp - self._temp_ref
+                correction = 1.0 - 0.0007 * delta
+                correction = max(0.98, min(1.02, correction))  # clamp ±2%
+                kg_tl *= correction
+                kg_tr *= correction
+                kg_bl *= correction
+                kg_br *= correction
+
             return SensorReading(
-                top_left=_interpolate_kg(tl, self._calibration.top_left),
-                top_right=_interpolate_kg(tr, self._calibration.top_right),
-                bottom_left=_interpolate_kg(bl, self._calibration.bottom_left),
-                bottom_right=_interpolate_kg(br, self._calibration.bottom_right),
+                top_left=kg_tl, top_right=kg_tr,
+                bottom_left=kg_bl, bottom_right=kg_br,
                 timestamp=time.monotonic(),
             )
         else:
