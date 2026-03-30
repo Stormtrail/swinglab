@@ -24,6 +24,7 @@ from ..processing.compression import CompressionCalculator
 from ..processing.torque import TorqueCalculator
 from ..recording.recorder import SwingRecorder, get_data_dir
 from ..recording.loader import load_recording
+from ..export import TRCWriter, KVAWriter
 from .dashboard_container import DashboardContainer
 from .key_metrics_bar import KeyMetricsBar
 from .weight_bars import WeightBarsWidget
@@ -446,6 +447,7 @@ class MainWindow(QMainWindow):
     def _on_stop_record(self) -> None:
         if self._recorder:
             path = self._recorder.stop()
+            ts_tag = self._recorder.timestamp_tag
             self._recorder = None
             vid_count = 0
             for rec in self._video_recorders.values():
@@ -466,6 +468,7 @@ class MainWindow(QMainWindow):
             buffers = self._viz_tabs.stop_frame_buffering()
             has_frames = any(len(b) > 0 for b in buffers.values())
             if has_frames:
+                self._save_kinovea_exports(buffers, ts_tag)
                 self._enter_review_from_buffers(buffers)
             else:
                 # No frames to review — exit recording mode immediately
@@ -478,6 +481,41 @@ class MainWindow(QMainWindow):
             if shots_path:
                 msg += " + shots"
             self._controls.set_status(msg, "#cccc00")
+
+    def _save_kinovea_exports(self, buffers: dict, ts_tag: str | None) -> None:
+        """Auto-save TRC and KVA files alongside the recording."""
+        if not ts_tag:
+            return
+        data_dir = get_data_dir()
+        multi = len(buffers) > 1
+        trc_writer = TRCWriter(data_dir)
+        kva_writer = KVAWriter(data_dir)
+        for cam_id, frames in buffers.items():
+            suffix = f"_{cam_id}" if multi else ""
+            if not frames:
+                continue
+            trc_path = trc_writer.write(frames, ts_tag, camera_suffix=suffix)
+            if trc_path:
+                log.info("TRC saved: %s", trc_path)
+            # KVA: export annotations and club-head trails from the camera tab
+            cam_tab = self._viz_tabs.get_camera_tab(cam_id)
+            annotations = []
+            trail_store = None
+            if cam_tab is not None:
+                canvas = getattr(cam_tab, "_canvas", None)
+                if canvas is not None:
+                    annotations = canvas.annotation_store.annotations
+                trail_store = getattr(cam_tab, "_trail_store", None)
+            w = frames[0].image.shape[1] if frames[0].image is not None else 640
+            h = frames[0].image.shape[0] if frames[0].image is not None else 480
+            video_name = f"swing_{ts_tag}{suffix}.mp4"
+            kva_path = kva_writer.write(
+                annotations, trail_store, ts_tag,
+                camera_suffix=suffix, video_filename=video_name,
+                frame_width=w, frame_height=h,
+            )
+            if kva_path:
+                log.info("KVA saved: %s", kva_path)
 
     def _on_playback(self) -> None:
         from .shot_library_dialog import ShotLibraryDialog
@@ -1620,6 +1658,7 @@ class MainWindow(QMainWindow):
         """Save recording without entering review mode (dashboard auto-trigger)."""
         if self._recorder:
             path = self._recorder.stop()
+            ts_tag = self._recorder.timestamp_tag
             self._recorder = None
             vid_count = 0
             for rec in self._video_recorders.values():
@@ -1630,8 +1669,9 @@ class MainWindow(QMainWindow):
             if self._shot_recorder:
                 shots_path = self._shot_recorder.stop()
                 self._shot_recorder = None
-            # Discard frame buffers (no review on dashboard)
-            self._viz_tabs.stop_frame_buffering()
+            # Save Kinovea exports before discarding buffers
+            buffers = self._viz_tabs.stop_frame_buffering()
+            self._save_kinovea_exports(buffers, ts_tag)
 
             msg = f"Saved: {path}"
             if vid_count:
