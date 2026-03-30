@@ -12,6 +12,7 @@ from PySide6.QtCore import QObject, Signal
 
 from .capture import CameraCaptureThread, PoseFrame
 from .pose_processor import PoseProcessor
+from wbb_golf.processing.pose_filter import PoseTrajectoryFilter
 
 
 @dataclass
@@ -55,7 +56,8 @@ class CameraManager(QObject):
         """Add and start a camera. Returns the camera_id."""
         camera_id = f"cam_{next(self._id_counter)}"
 
-        processor = PoseProcessor()
+        pose_filter = PoseTrajectoryFilter(sample_rate_hz=fps)
+        processor = PoseProcessor(pose_filter=pose_filter)
         thread = CameraCaptureThread(
             device_index=device_index,
             target_fps=fps,
@@ -181,9 +183,11 @@ class CameraManager(QObject):
         slot.fps = fps
         slot.rotation = rotation
 
-        # Reset processor for fresh pose state
+        # Reset processor for fresh pose state and update filter sample rate
         if slot.processor is not None:
             slot.processor.reset()
+            if slot.processor._filter is not None:
+                slot.processor._filter.sample_rate_hz = fps
 
         thread.start()
 
