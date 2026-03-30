@@ -55,6 +55,14 @@ try:
 except ImportError:
     pass
 
+# Optional audio trigger dependencies
+_AUDIO_AVAILABLE = False
+try:
+    from ..audio.trigger import AudioTriggerThread, AudioTriggerConfig
+    _AUDIO_AVAILABLE = True
+except ImportError:
+    pass
+
 from ..recording.cop_preroll import CoPPreRollBuffer
 
 # Optional OBS overlay
@@ -106,6 +114,7 @@ class MainWindow(QMainWindow):
 
         # Auto-trigger state
         self._udp_trigger: NovaUDPTriggerThread | None = None if _NOVA_AVAILABLE else None
+        self._audio_trigger: AudioTriggerThread | None = None if _AUDIO_AVAILABLE else None
         self._cop_preroll: CoPPreRollBuffer | None = None
         self._auto_capture_timer: QTimer | None = None
         self._auto_capture_active: bool = False
@@ -125,9 +134,10 @@ class MainWindow(QMainWindow):
         self._cop_calc = CoPCalculator(board_width=w, board_length=l)
         self._torque_calc = TorqueCalculator(board_width=w, board_length=l)
 
-        # Camera/Nova active tracking (for settings dialog)
+        # Camera/Nova/Audio active tracking (for settings dialog)
         self._camera_active: bool = False
         self._nova_active: bool = False
+        self._audio_trigger_active: bool = False
 
         # Review/playback guard — suppresses live camera frames during review
         self._in_review: bool = False
@@ -1271,6 +1281,45 @@ class MainWindow(QMainWindow):
         self._viz_tabs.set_nova_connection(False, "Launch monitor inactive")
         self._controls.set_status("Nova stopped", "gray")
 
+    # ---- Audio trigger lifecycle ----
+
+    def _on_audio_toggle(self, start: bool) -> None:
+        if start:
+            if not _AUDIO_AVAILABLE:
+                self._controls.set_status(
+                    "Audio trigger needs: pip install sounddevice", "#cc3333"
+                )
+                self._audio_trigger_active = False
+                return
+            self._start_audio_trigger()
+        else:
+            self._stop_audio_trigger()
+
+    def _start_audio_trigger(self) -> None:
+        self._audio_trigger_active = True
+        cfg = AudioTriggerConfig(
+            threshold=self._settings.get("audio_threshold", 0.25),
+            cooldown_s=self._settings.get("audio_cooldown", 2.0),
+        )
+        self._audio_trigger = AudioTriggerThread(config=cfg)
+        self._audio_trigger.trigger_received.connect(self._on_audio_trigger)
+        self._audio_trigger.error.connect(self._on_audio_trigger_error)
+        self._audio_trigger.start()
+        # Ensure pre-roll is active so the trigger has data to capture
+        if self._cop_preroll is None:
+            self._start_preroll()
+        self._controls.set_status("Audio trigger armed", "#cccc00")
+
+    def _stop_audio_trigger(self) -> None:
+        self._audio_trigger_active = False
+        if self._audio_trigger is not None:
+            self._audio_trigger.stop()
+            self._audio_trigger = None
+        self._controls.set_status("Audio trigger stopped", "gray")
+
+    def _on_audio_trigger_error(self, msg: str) -> None:
+        self._controls.set_status(f"Audio trigger: {msg}", "#cc3333")
+
     def _on_details_toggle(self, show: bool) -> None:
         self._details_drawer.setVisible(show)
 
@@ -1336,6 +1385,7 @@ class MainWindow(QMainWindow):
         dlg = SettingsDialog(
             camera_active=self._camera_active,
             nova_active=self._nova_active,
+            audio_active=self._audio_trigger_active,
             current_orientation=self._orientation.value,
             show_benchmarks=self._settings.get("show_benchmarks", False),
             benchmark_gender=self._settings.get("benchmark_gender", "male"),
@@ -1348,6 +1398,7 @@ class MainWindow(QMainWindow):
         dlg.poweroff_requested.connect(self._on_poweroff_board)
         dlg.camera_toggled.connect(self._on_camera_toggle)
         dlg.nova_toggled.connect(self._on_nova_toggle)
+        dlg.audio_toggled.connect(self._on_audio_toggle)
         dlg.obs_requested.connect(self._on_obs_settings)
         dlg.orientation_changed.connect(self._on_orientation_changed)
         dlg.benchmarks_changed.connect(self._on_benchmarks_changed)
@@ -1470,7 +1521,7 @@ class MainWindow(QMainWindow):
     def _on_udp_trigger_error(self, msg: str) -> None:
         self._controls.set_status(f"UDP trigger: {msg}", "#cc3333")
 
-    # ---- Auto-trigger (Nova UDP) ----
+    # ---- Auto-trigger (Nova UDP / Audio) ----
 
     def _start_preroll(self) -> None:
         """Start both CoP and camera pre-roll buffers."""
@@ -1483,7 +1534,15 @@ class MainWindow(QMainWindow):
         self._viz_tabs.stop_preroll_buffering()
 
     def _on_udp_trigger(self) -> None:
-        """Handle UDP trigger from Nova — auto-capture a swing."""
+        """Handle UDP trigger from Nova — delegates to shared auto-trigger."""
+        self._on_auto_trigger()
+
+    def _on_audio_trigger(self) -> None:
+        """Handle audio impact trigger — delegates to shared auto-trigger."""
+        self._on_auto_trigger()
+
+    def _on_auto_trigger(self) -> None:
+        """Shared auto-trigger handler for any trigger source (Nova UDP, audio)."""
         # Guard: skip if already recording, in review, or auto-capture in progress
         if self._recorder is not None:
             return
@@ -1615,6 +1674,9 @@ class MainWindow(QMainWindow):
         if self._udp_trigger is not None:
             self._udp_trigger.stop()
             self._udp_trigger = None
+        if self._audio_trigger is not None:
+            self._audio_trigger.stop()
+            self._audio_trigger = None
         if self._nova_thread is not None:
             self._nova_thread.stop()
             self._nova_thread = None

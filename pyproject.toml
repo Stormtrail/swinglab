@@ -19,6 +19,7 @@ dependencies = [
 [project.optional-dependencies]
 camera = ["opencv-python>=4.8", "mediapipe>=0.10"]
 nova = ["zeroconf>=0.131.0"]
+audio = ["sounddevice>=0.4"]
 obs = ["websockets>=13.0"]
 
 [tool.setuptools.package-data]

@@ -18,11 +18,13 @@ class SettingsDialog(QDialog):
     poweroff_requested = Signal()
     camera_toggled = Signal(bool)
     nova_toggled = Signal(bool)
+    audio_toggled = Signal(bool)
     obs_requested = Signal()
     orientation_changed = Signal(str)  # "landscape" or "portrait"
     benchmarks_changed = Signal(bool, str, int)  # visible, gender, handicap
 
     def __init__(self, *, camera_active: bool, nova_active: bool,
+                 audio_active: bool = False,
                  current_orientation: str,
                  show_benchmarks: bool = False,
                  benchmark_gender: str = "male",
@@ -117,6 +119,21 @@ class SettingsDialog(QDialog):
         nova_row.addWidget(self._nova_btn)
         integ_layout.addLayout(nova_row)
 
+        audio_row = QHBoxLayout()
+        audio_row.addWidget(QLabel("Audio trigger:"))
+        audio_row.addStretch()
+        self._audio_btn = QPushButton(
+            "Stop Audio" if audio_active else "Start Audio"
+        )
+        self._audio_btn.setCheckable(True)
+        self._audio_btn.setChecked(audio_active)
+        self._audio_btn.setToolTip(
+            "Use microphone to detect club impact and auto-record swings"
+        )
+        self._audio_btn.clicked.connect(self._on_audio)
+        audio_row.addWidget(self._audio_btn)
+        integ_layout.addLayout(audio_row)
+
         obs_row = QHBoxLayout()
         obs_row.addWidget(QLabel("OBS overlay:"))
         obs_row.addStretch()
@@ -208,6 +225,10 @@ class SettingsDialog(QDialog):
     def _on_nova(self, checked: bool) -> None:
         self._nova_btn.setText("Stop Nova" if checked else "Start Nova")
         self.nova_toggled.emit(checked)
+
+    def _on_audio(self, checked: bool) -> None:
+        self._audio_btn.setText("Stop Audio" if checked else "Start Audio")
+        self.audio_toggled.emit(checked)
 
     def _on_bench_changed(self) -> None:
         self.benchmarks_changed.emit(
