@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass
 
 from wbb_golf.camera.com_estimator import CoMEstimator
+from wbb_golf.processing.pose_filter import PoseTrajectoryFilter
 
 
 # MediaPipe Pose landmark indices
@@ -74,9 +75,13 @@ class PoseProcessor:
     Follows the project's ``update()`` / ``reset()`` pattern.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        pose_filter: PoseTrajectoryFilter | None = None,
+    ) -> None:
         self._prev_result: GolfPoseResult | None = None
         self._com = CoMEstimator()
+        self._filter = pose_filter
 
     def update(self, pose_frame) -> GolfPoseResult | None:
         """Process a PoseFrame and return golf angles, or None if no pose."""
@@ -198,9 +203,53 @@ class PoseProcessor:
             result.com_z = com.z
             result.com_sway_mm = (com.x - mid_hip_x) * 1000
 
+        if self._filter is not None:
+            result = self._apply_filter(result)
+
         self._prev_result = result
         return result
 
+    def _apply_filter(self, result: GolfPoseResult) -> GolfPoseResult:
+        """Apply trajectory filter to all angle channels in the result."""
+        filt = self._filter
+        filtered = filt.filter({
+            "hip_rotation_deg": result.hip_rotation_deg,
+            "shoulder_rotation_deg": result.shoulder_rotation_deg,
+            "x_factor_deg": result.x_factor_deg,
+            "spine_angle_deg": result.spine_angle_deg,
+            "torso_forward_bend_deg": result.torso_forward_bend_deg,
+            "torso_side_bend_deg": result.torso_side_bend_deg,
+            "pelvis_forward_bend_deg": result.pelvis_forward_bend_deg,
+            "pelvis_side_bend_deg": result.pelvis_side_bend_deg,
+            "left_elbow_angle_deg": result.left_elbow_angle_deg,
+            "right_elbow_angle_deg": result.right_elbow_angle_deg,
+            "left_wrist_angle_deg": result.left_wrist_angle_deg,
+            "right_wrist_angle_deg": result.right_wrist_angle_deg,
+            "com_sway_mm": result.com_sway_mm,
+        })
+        return GolfPoseResult(
+            hip_rotation_deg=filtered["hip_rotation_deg"],
+            shoulder_rotation_deg=filtered["shoulder_rotation_deg"],
+            x_factor_deg=filtered["x_factor_deg"],
+            spine_angle_deg=filtered["spine_angle_deg"],
+            timestamp=result.timestamp,
+            has_landmarks=result.has_landmarks,
+            com_x=result.com_x,
+            com_y=result.com_y,
+            com_z=result.com_z,
+            com_sway_mm=filtered["com_sway_mm"],
+            torso_forward_bend_deg=filtered["torso_forward_bend_deg"],
+            torso_side_bend_deg=filtered["torso_side_bend_deg"],
+            pelvis_forward_bend_deg=filtered["pelvis_forward_bend_deg"],
+            pelvis_side_bend_deg=filtered["pelvis_side_bend_deg"],
+            left_elbow_angle_deg=filtered["left_elbow_angle_deg"],
+            right_elbow_angle_deg=filtered["right_elbow_angle_deg"],
+            left_wrist_angle_deg=filtered["left_wrist_angle_deg"],
+            right_wrist_angle_deg=filtered["right_wrist_angle_deg"],
+        )
+
     def reset(self) -> None:
-        """Clear previous result."""
+        """Clear previous result and filter state."""
         self._prev_result = None
+        if self._filter is not None:
+            self._filter.reset()
