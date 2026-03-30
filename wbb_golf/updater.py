@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import platform
+import ssl
 import subprocess
 import sys
 import threading
@@ -17,6 +18,32 @@ log = logging.getLogger("shanktuary.updater")
 
 MANIFEST_URL = "https://releases.shanktuary.com/latest.json"
 DOWNLOAD_DIR = Path.home() / ".cache" / "shanktuary-updates"
+
+
+def _ssl_context() -> ssl.SSLContext:
+    """Build an SSL context that works in PyInstaller frozen apps.
+
+    On Windows, PyInstaller bundles may not find certifi's CA bundle.
+    Fall back to the system certificate store, then to unverified as
+    a last resort (better than silently failing the update check).
+    """
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        pass
+    try:
+        ctx = ssl.create_default_context()
+        # On Windows, load from the OS certificate store
+        if sys.platform == "win32":
+            ctx.load_default_certs()
+        return ctx
+    except Exception:
+        log.warning("SSL certificate verification unavailable, using unverified context")
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return ctx
 
 
 def current_version() -> str:
@@ -69,11 +96,12 @@ def check_for_update() -> dict | None:
     log.info("Update check: local=%s, url=%s", local, MANIFEST_URL)
 
     try:
+        ctx = _ssl_context()
         req = Request(MANIFEST_URL, headers={"User-Agent": f"ShanktaurySwingLab/{local}"})
-        with urlopen(req, timeout=10) as resp:
+        with urlopen(req, timeout=10, context=ctx) as resp:
             data = json.loads(resp.read())
     except (URLError, OSError, json.JSONDecodeError, ValueError) as e:
-        log.debug("Update check failed: %s", e)
+        log.warning("Update check failed: %s", e)
         return None
 
     remote_version = data.get("version", "0.0.0")
@@ -110,8 +138,9 @@ def download_update(url: str, progress_cb=None) -> Path | None:
 
     log.info("Downloading update: %s -> %s", url, dest)
     try:
+        ctx = _ssl_context()
         req = Request(url, headers={"User-Agent": "ShanktaurySwingLab"})
-        with urlopen(req, timeout=300) as resp:
+        with urlopen(req, timeout=300, context=ctx) as resp:
             total = int(resp.headers.get("Content-Length", 0))
             downloaded = 0
             with open(dest, "wb") as f:
