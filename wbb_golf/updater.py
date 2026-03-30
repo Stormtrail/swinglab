@@ -90,7 +90,11 @@ def download_url_for_platform(manifest: dict) -> str | None:
     if sys.platform == "win32":
         return manifest.get("windows_url")
     elif sys.platform == "linux":
-        return manifest.get("linux_url")
+        url = manifest.get("linux_url")
+        if url is None:
+            log.warning("No Linux build available in this release")
+        return url
+    log.warning("No update available for platform: %s", sys.platform)
     return None
 
 

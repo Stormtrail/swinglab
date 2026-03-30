@@ -110,7 +110,6 @@ jobs:
           {
             "version": "${VER}",
             "windows_url": "https://releases.shanktuary.com/ShanktaurySwingLab-Setup-${VER}.exe",
-            "linux_url": "https://releases.shanktuary.com/ShanktaurySwingLab-${VER}-x86_64.AppImage",
             "notes": ""
           }
           EOF

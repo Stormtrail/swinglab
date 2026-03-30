@@ -40,6 +40,11 @@ class DualWbbBackend(BoardBackend):
         self._left.close()
         self._right.close()
 
+    def shutdown(self) -> None:
+        """Power off both boards."""
+        self._left.shutdown()
+        self._right.shutdown()
+
     @property
     def is_open(self) -> bool:
         return self._left.is_open and self._right.is_open
