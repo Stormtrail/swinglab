@@ -50,3 +50,17 @@ def save_camera_settings(device_name: str, width: int, height: int,
         "width": width, "height": height, "fps": fps, "rotation": rotation,
     }
     save_settings(settings)
+
+
+def get_spatial_calibration(device_name: str) -> dict | None:
+    """Return persisted spatial calibration dict for *device_name*, or ``None``."""
+    cal_map = load_settings().get("spatial_calibrations", {})
+    return cal_map.get(device_name)
+
+
+def save_spatial_calibration(device_name: str, calibration_dict: dict) -> None:
+    """Persist spatial calibration for a camera keyed by its device name."""
+    settings = load_settings()
+    cal_map = settings.setdefault("spatial_calibrations", {})
+    cal_map[device_name] = calibration_dict
+    save_settings(settings)

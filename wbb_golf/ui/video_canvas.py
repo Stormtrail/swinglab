@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import math
+from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QWidget
-from PySide6.QtGui import QPainter, QPen, QColor, QPixmap
+from PySide6.QtGui import QPainter, QPen, QColor, QPixmap, QFont
 from PySide6.QtCore import Qt, QPointF
 
 from wbb_golf.camera.annotations import (
     Annotation, AnnotationStore, DrawTool, NormPoint,
 )
 from wbb_golf.ui import theme
+
+if TYPE_CHECKING:
+    from wbb_golf.camera.spatial_calibration import SpatialCalibration
 
 
 def compute_video_rect(
@@ -43,6 +47,7 @@ class VideoCanvas(QWidget):
         self._active_tool: DrawTool | None = None
         self._active_color: str = "#ff0000"
         self._pen_width: float = 2.0
+        self._spatial_cal: SpatialCalibration | None = None
         self.setMouseTracking(False)
 
     # --- Public API ---
@@ -57,6 +62,15 @@ class VideoCanvas(QWidget):
 
     def set_color(self, color: str) -> None:
         self._active_color = color
+
+    def set_spatial_calibration(self, cal: SpatialCalibration | None) -> None:
+        """Set or clear spatial calibration for distance labels."""
+        self._spatial_cal = cal
+        self.update()
+
+    @property
+    def spatial_calibration(self) -> SpatialCalibration | None:
+        return self._spatial_cal
 
     @property
     def annotation_store(self) -> AnnotationStore:
@@ -120,6 +134,10 @@ class VideoCanvas(QWidget):
         if self._current_ann is not None:
             self._paint_annotation(painter, self._current_ann)
 
+        # Scale bar indicator when spatial calibration is active
+        if self._spatial_cal is not None and rw > 0:
+            self._paint_scale_bar(painter, rx, ry, rw, rh)
+
         painter.end()
 
     def _paint_annotation(self, painter: QPainter, ann: Annotation) -> None:
@@ -139,6 +157,33 @@ class VideoCanvas(QWidget):
             p0 = self._norm_to_widget(ann.points[0])
             p1 = self._norm_to_widget(ann.points[1])
             painter.drawLine(p0, p1)
+
+            # Show real-world distance if spatial calibration is active
+            if self._spatial_cal is not None:
+                mm = self._spatial_cal.norm_distance_to_mm(
+                    ann.points[0], ann.points[1],
+                )
+                label = (f"{mm:.0f} mm" if mm >= 10
+                         else f"{mm:.1f} mm")
+                if mm >= 1000:
+                    label = f"{mm / 1000:.2f} m"
+                mid = QPointF((p0.x() + p1.x()) / 2, (p0.y() + p1.y()) / 2)
+                font = QFont("Monospace", 9)
+                font.setStyleHint(QFont.TypeWriter)
+                painter.setFont(font)
+                # background pill for readability
+                fm = painter.fontMetrics()
+                tw = fm.horizontalAdvance(label) + 8
+                th = fm.height() + 4
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor(0, 0, 0, 180))
+                painter.drawRoundedRect(
+                    int(mid.x()) + 4, int(mid.y()) - th, tw, th, 3, 3,
+                )
+                painter.setPen(QColor(ann.color))
+                painter.drawText(
+                    int(mid.x()) + 8, int(mid.y()) - 4, label,
+                )
 
         elif ann.tool == DrawTool.CIRCLE and len(ann.points) >= 2:
             center = self._norm_to_widget(ann.points[0])
@@ -199,3 +244,55 @@ class VideoCanvas(QWidget):
             self._store.add(self._current_ann)
         self._current_ann = None
         self.update()
+
+    # --- Scale bar ---
+
+    def _paint_scale_bar(self, painter: QPainter,
+                         rx: int, ry: int, rw: int, rh: int) -> None:
+        """Draw a small scale bar in the bottom-right of the video rect."""
+        cal = self._spatial_cal
+        if cal is None or cal.mm_per_pixel <= 0:
+            return
+
+        # Choose a round distance for the bar (100, 200, 500, 1000 mm etc.)
+        # and compute its pixel length on screen.
+        widget_scale = rw / cal.frame_width  # widget pixels per frame pixel
+        for target_mm in (100, 200, 500, 1000, 2000, 5000):
+            bar_px = (target_mm / cal.mm_per_pixel) * widget_scale
+            if bar_px >= 40:
+                break
+        else:
+            return  # scale too small to draw a meaningful bar
+
+        if bar_px > rw * 0.4:
+            return  # bar too large for the widget
+
+        bar_w = int(bar_px)
+        bar_h = 4
+        margin = 12
+        bx = rx + rw - margin - bar_w
+        by = ry + rh - margin - bar_h
+
+        # Bar outline + fill
+        painter.setPen(QPen(QColor(255, 255, 255, 200), 1))
+        painter.setBrush(QColor(255, 255, 255, 160))
+        painter.drawRect(bx, by, bar_w, bar_h)
+
+        # Tick marks at ends
+        tick_h = 8
+        painter.drawLine(bx, by - tick_h // 2, bx, by + bar_h + tick_h // 2)
+        painter.drawLine(bx + bar_w, by - tick_h // 2,
+                         bx + bar_w, by + bar_h + tick_h // 2)
+
+        # Label
+        if target_mm >= 1000:
+            label = f"{target_mm / 1000:.0f} m"
+        else:
+            label = f"{target_mm} mm"
+        font = QFont("Monospace", 8)
+        font.setStyleHint(QFont.TypeWriter)
+        painter.setFont(font)
+        fm = painter.fontMetrics()
+        tw = fm.horizontalAdvance(label)
+        painter.setPen(QColor(255, 255, 255, 220))
+        painter.drawText(bx + (bar_w - tw) // 2, by - 4, label)

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QMenu, QPushButton
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QMenu, QPushButton, QDialog
 from PySide6.QtGui import QAction, QImage, QPixmap, QPainter, QPen, QColor, QFont
 from PySide6.QtCore import Qt, QPointF, Signal
 
@@ -13,6 +15,9 @@ from wbb_golf.camera.annotations import ClubHeadTrailStore
 from .video_canvas import VideoCanvas
 from .drawing_toolbar import DrawingToolbar
 from . import theme
+
+if TYPE_CHECKING:
+    from wbb_golf.camera.spatial_calibration import SpatialCalibration
 
 # Skeleton connections: pairs of MediaPipe landmark indices
 _CONNECTIONS = [
@@ -45,6 +50,7 @@ class CameraTabWidget(QWidget):
     remove_requested = Signal(str)   # camera_id
     pose_toggle_requested = Signal(str)  # camera_id
     settings_requested = Signal(str)  # camera_id
+    calibration_changed = Signal(str)  # camera_id — emitted when spatial cal set/cleared
 
     def __init__(self, camera_id: str = "", parent=None) -> None:
         super().__init__(parent)
@@ -55,6 +61,9 @@ class CameraTabWidget(QWidget):
         self._trail_visible = False
         self._trail_store = ClubHeadTrailStore()
         self._capture_stats: CaptureStats | None = None
+        self._last_pixmap: QPixmap | None = None  # frozen frame for calibration dialog
+        self._frame_width: int = 640
+        self._frame_height: int = 480
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -65,6 +74,13 @@ class CameraTabWidget(QWidget):
 
         self._canvas = VideoCanvas()
         layout.addWidget(self._canvas, stretch=1)
+
+        # Scale calibration button
+        self._scale_btn = QPushButton("Scale")
+        self._scale_btn.setToolTip("Spatial calibration — set reference distance")
+        self._scale_btn.setCursor(Qt.PointingHandCursor)
+        self._scale_btn.clicked.connect(self._on_scale_clicked)
+        self._toolbar.layout().addWidget(self._scale_btn)
 
         # Settings button at right end of toolbar
         self._settings_btn = QPushButton("Settings")
@@ -94,6 +110,15 @@ class CameraTabWidget(QWidget):
     def camera_id(self) -> str:
         return self._camera_id
 
+    @property
+    def spatial_calibration(self) -> SpatialCalibration | None:
+        return self._canvas.spatial_calibration
+
+    def set_spatial_calibration(self, cal: SpatialCalibration | None) -> None:
+        """Apply a spatial calibration (or clear it)."""
+        self._canvas.set_spatial_calibration(cal)
+        self._update_scale_btn_style()
+
     def update_frame(self, pose_frame, pose_result=None) -> None:
         """Draw camera frame with skeleton and angle overlay on full-res pixmap."""
         if not self.isVisible():
@@ -101,12 +126,15 @@ class CameraTabWidget(QWidget):
 
         img = np.ascontiguousarray(pose_frame.image)
         h, w = img.shape[:2]
+        self._frame_width = w
+        self._frame_height = h
 
         # Create QImage that owns its own buffer, then copy pixels into it.
         # Avoids PySide6 memoryview issues on Windows/PyInstaller builds.
         rgb = img[:, :, ::-1].copy()  # BGR→RGB, new contiguous array
         qimg = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         pixmap = QPixmap.fromImage(qimg)
+        self._last_pixmap = pixmap
 
         # Accumulate trail BEFORE painting so current frame is included
         if self._trail_visible and pose_frame.landmarks:
@@ -248,6 +276,7 @@ class CameraTabWidget(QWidget):
             f"}}"
             f"QPushButton:hover {{ background: {t['button_bg']}; color: {t['text']}; }}"
         )
+        self._update_scale_btn_style()
 
     def contextMenuEvent(self, event) -> None:
         t = theme.current_theme()
@@ -280,6 +309,46 @@ class CameraTabWidget(QWidget):
 
     def _on_clear_trail(self) -> None:
         self._trail_store.clear()
+
+    def _on_scale_clicked(self) -> None:
+        """Open spatial calibration dialog on a frozen video frame."""
+        if self._last_pixmap is None:
+            return
+        from .spatial_calibration_dialog import SpatialCalibrationDialog
+
+        existing = self._canvas.spatial_calibration
+        dlg = SpatialCalibrationDialog(
+            self._last_pixmap,
+            self._frame_width, self._frame_height,
+            existing=existing,
+            parent=self,
+        )
+        if dlg.exec() == QDialog.Accepted:
+            cal = dlg.calibration()
+            self._canvas.set_spatial_calibration(cal)
+            self._update_scale_btn_style()
+            self.calibration_changed.emit(self._camera_id)
+
+    def _update_scale_btn_style(self) -> None:
+        """Highlight the Scale button when calibration is active."""
+        t = theme.current_theme()
+        if self._canvas.spatial_calibration is not None:
+            self._scale_btn.setStyleSheet(
+                f"QPushButton {{"
+                f"  padding: 2px 6px; font-size: 10px; border: none;"
+                f"  background: {t['button_active']}; color: #00ff88;"
+                f"  border-radius: 3px; font-weight: bold;"
+                f"}}"
+            )
+        else:
+            self._scale_btn.setStyleSheet(
+                f"QPushButton {{"
+                f"  padding: 2px 6px; font-size: 10px; border: none;"
+                f"  background: transparent; color: {t['text_secondary']};"
+                f"  border-radius: 3px;"
+                f"}}"
+                f"QPushButton:hover {{ background: {t['button_bg']}; color: {t['text']}; }}"
+            )
 
     def _on_undo(self) -> None:
         self._canvas.annotation_store.undo()

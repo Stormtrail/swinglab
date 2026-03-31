@@ -930,6 +930,8 @@ class MainWindow(QMainWindow):
         tab.remove_requested.connect(self._on_camera_remove)
         tab.pose_toggle_requested.connect(self._on_camera_pose_toggle)
         tab.settings_requested.connect(self._on_camera_settings)
+        tab.calibration_changed.connect(self._on_calibration_changed)
+        self._load_spatial_calibration(tab, label)
         self._camera_active = True
         self._controls.set_status(
             f"Camera active: {nw}x{nh} @ {int(nfps)}fps", "#00cc66"
@@ -991,6 +993,8 @@ class MainWindow(QMainWindow):
         tab.remove_requested.connect(self._on_camera_remove)
         tab.pose_toggle_requested.connect(self._on_camera_pose_toggle)
         tab.settings_requested.connect(self._on_camera_settings)
+        tab.calibration_changed.connect(self._on_calibration_changed)
+        self._load_spatial_calibration(tab, label)
         self._controls.set_status(
             f"{label} added: {nw}x{nh} @ {int(nfps)}fps", "#00cc66"
         )
@@ -1076,6 +1080,36 @@ class MainWindow(QMainWindow):
     def _on_capture_stats(self, camera_id: str, stats) -> None:
         """Route capture health stats to the correct camera tab."""
         self._viz_tabs.update_camera_stats(camera_id, stats)
+
+    def _on_calibration_changed(self, camera_id: str) -> None:
+        """Persist spatial calibration when the user sets or clears it."""
+        tab = self._viz_tabs.get_camera_tab(camera_id)
+        if tab is None or self._camera_mgr is None:
+            return
+        slot = self._camera_mgr.slots.get(camera_id)
+        label = slot.label if slot is not None else camera_id
+        from .settings_config import save_spatial_calibration
+        cal = tab.spatial_calibration
+        if cal is not None:
+            save_spatial_calibration(label, cal.to_dict())
+            self._controls.set_status(
+                f"{camera_id}: spatial calibration set "
+                f"({cal.mm_per_pixel:.3f} mm/px)", "#00cc66",
+            )
+        else:
+            save_spatial_calibration(label, {})
+
+    def _load_spatial_calibration(self, tab, label: str) -> None:
+        """Restore persisted spatial calibration for a camera tab."""
+        from .settings_config import get_spatial_calibration
+        from ..camera.spatial_calibration import SpatialCalibration
+        data = get_spatial_calibration(label)
+        if data and data.get("point_a"):
+            try:
+                cal = SpatialCalibration.from_dict(data)
+                tab.set_spatial_calibration(cal)
+            except (KeyError, TypeError, ValueError):
+                pass  # corrupted data — ignore
 
     def _on_camera_frame_multi(self, camera_id: str, pose_frame, result) -> None:
         """Route frame to the correct camera tab."""
