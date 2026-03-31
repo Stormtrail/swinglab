@@ -583,6 +583,12 @@ class DashboardContainer(QMainWindow):
         if pose_frame.landmarks:
             self._skeleton_view.update_pose(pose_frame.landmarks, pose_result)
 
+    def update_camera_stats(self, camera_id: str, stats) -> None:
+        """Route capture health stats to the correct camera tab."""
+        tab = self._camera_tabs.get(camera_id)
+        if tab is not None:
+            tab.update_stats(stats)
+
     def show_playback_video_frame(self, frame_bgr) -> None:
         """Show playback frame on the first camera tab if available."""
         if self._camera_tabs:

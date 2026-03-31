@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QMenu, QPushButton
 from PySide6.QtGui import QAction, QImage, QPixmap, QPainter, QPen, QColor, QFont
 from PySide6.QtCore import Qt, QPointF, Signal
 
+from wbb_golf.camera.capture import CaptureStats
 from wbb_golf.camera.com_estimator import SEGMENTS, _get_point
 from wbb_golf.camera.annotations import ClubHeadTrailStore
 from .video_canvas import VideoCanvas
@@ -53,6 +54,7 @@ class CameraTabWidget(QWidget):
         self._angles_visible = True
         self._trail_visible = False
         self._trail_store = ClubHeadTrailStore()
+        self._capture_stats: CaptureStats | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -112,7 +114,8 @@ class CameraTabWidget(QWidget):
 
         any_overlay = self._skeleton_visible or self._com_visible or self._angles_visible
         has_trail = self._trail_visible and self._trail_store.point_count > 0
-        needs_painter = (pose_frame.landmarks and any_overlay) or has_trail
+        has_stats = self._capture_stats is not None
+        needs_painter = (pose_frame.landmarks and any_overlay) or has_trail or has_stats
 
         if needs_painter:
             painter = QPainter(pixmap)
@@ -151,6 +154,9 @@ class CameraTabWidget(QWidget):
 
             if has_trail:
                 self._draw_trail(painter, w, h)
+
+            if has_stats:
+                self._draw_health_overlay(painter, w, h)
 
             painter.end()
 
@@ -217,6 +223,10 @@ class CameraTabWidget(QWidget):
             self._skeleton_visible, self._com_visible,
             self._angles_visible, self._trail_visible,
         )
+
+    def update_stats(self, stats: CaptureStats) -> None:
+        """Update capture health stats (called ~1/s from CameraManager)."""
+        self._capture_stats = stats
 
     # -- per-camera overlay button handlers -----------------------------------
 
@@ -397,4 +407,64 @@ class CameraTabWidget(QWidget):
         y = margin + 6 + fm.ascent()
         for line in lines:
             painter.drawText(margin + 8, y, line)
+            y += line_height
+
+    def _draw_health_overlay(self, painter: QPainter, img_w: int, img_h: int) -> None:
+        """Draw capture health stats (FPS, drops, load %) in top-right corner."""
+        stats = self._capture_stats
+        if stats is None:
+            return
+
+        # Color-code by health: green = good, yellow = warning, red = bad
+        def _fps_color(fps: float) -> QColor:
+            if fps >= 25:
+                return QColor(0, 255, 128)
+            if fps >= 15:
+                return QColor(255, 200, 0)
+            return QColor(255, 60, 60)
+
+        def _load_color(load: float) -> QColor:
+            if load <= 70:
+                return QColor(0, 255, 128)
+            if load <= 90:
+                return QColor(255, 200, 0)
+            return QColor(255, 60, 60)
+
+        def _drop_color(drops: int) -> QColor:
+            if drops == 0:
+                return QColor(0, 255, 128)
+            if drops < 10:
+                return QColor(255, 200, 0)
+            return QColor(255, 60, 60)
+
+        lines = [
+            (f"FPS: {stats.measured_fps:.1f}", _fps_color(stats.measured_fps)),
+            (f"Load: {stats.load_pct:.0f}%", _load_color(stats.load_pct)),
+            (f"Drops: {stats.drop_count}", _drop_color(stats.drop_count)),
+        ]
+
+        font = QFont("Monospace", 9)
+        font.setStyleHint(QFont.TypeWriter)
+        painter.setFont(font)
+
+        fm = painter.fontMetrics()
+        text_width = max(fm.horizontalAdvance(t) for t, _ in lines)
+        line_height = fm.height()
+        box_w = text_width + 16
+        box_h = line_height * len(lines) + 12
+        margin = 8
+
+        box_x = img_w - box_w - margin
+        box_y = margin
+
+        # Semi-transparent background
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 160))
+        painter.drawRoundedRect(box_x, box_y, box_w, box_h, 4, 4)
+
+        # Draw each line with its health color
+        y = box_y + 6 + fm.ascent()
+        for text, color in lines:
+            painter.setPen(color)
+            painter.drawText(box_x + 8, y, text)
             y += line_height

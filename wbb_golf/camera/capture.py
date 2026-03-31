@@ -7,6 +7,7 @@ import os
 import sys
 import time
 import urllib.request
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -47,6 +48,15 @@ class PoseFrame:
             self.height, self.width = self.image.shape[:2]
 
 
+@dataclass
+class CaptureStats:
+    """Rolling capture health statistics for a single camera."""
+
+    measured_fps: float = 0.0  # actual throughput over recent window
+    drop_count: int = 0  # total frames where processing exceeded budget
+    load_pct: float = 0.0  # avg processing time as % of frame budget
+
+
 class CameraCaptureThread(QThread):
     """Background thread that grabs webcam frames and runs MediaPipe Pose.
 
@@ -57,6 +67,7 @@ class CameraCaptureThread(QThread):
     frame_ready = Signal(object)  # PoseFrame
     error = Signal(str)
     settings_ready = Signal(int, int, float)  # actual_width, actual_height, actual_fps
+    stats_updated = Signal(object)  # CaptureStats
 
     def __init__(self, device_index: int = 0, target_fps: float = 30.0,
                  pose_enabled: bool = True, width: int | None = None,
@@ -74,6 +85,11 @@ class CameraCaptureThread(QThread):
         self._pose_enabled = pose_enabled
         self._backend = backend  # cv2 backend constant from enumeration
         self._rotation = rotation  # 0, 90, 180, or 270 degrees clockwise
+        # Capture health stats
+        self._frame_times: deque[float] = deque(maxlen=60)
+        self._load_samples: deque[float] = deque(maxlen=60)
+        self._drop_count = 0
+        self._stats_interval = 30  # emit stats every N frames
 
     @property
     def actual_fps(self) -> float:
@@ -347,6 +363,15 @@ class CameraCaptureThread(QThread):
 
                 elapsed = time.monotonic() - t0
                 sleep_time = interval - elapsed
+
+                # Track capture health stats
+                self._frame_times.append(time.monotonic())
+                self._load_samples.append(elapsed / interval * 100.0)
+                if sleep_time <= 0:
+                    self._drop_count += 1
+                if frames_read % self._stats_interval == 0:
+                    self._emit_stats()
+
                 if sleep_time > 0:
                     time.sleep(sleep_time)
         except Exception as exc:
@@ -357,6 +382,21 @@ class CameraCaptureThread(QThread):
             if landmarker is not None:
                 landmarker.close()
             cap.release()
+
+    def _emit_stats(self) -> None:
+        """Compute and emit capture health stats from rolling windows."""
+        ft = self._frame_times
+        if len(ft) >= 2:
+            span = ft[-1] - ft[0]
+            measured_fps = (len(ft) - 1) / span if span > 0 else 0.0
+        else:
+            measured_fps = 0.0
+        load_pct = sum(self._load_samples) / len(self._load_samples) if self._load_samples else 0.0
+        self.stats_updated.emit(CaptureStats(
+            measured_fps=measured_fps,
+            drop_count=self._drop_count,
+            load_pct=min(load_pct, 999.9),
+        ))
 
     def stop(self) -> None:
         """Request the capture loop to stop and wait for the thread."""

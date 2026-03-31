@@ -10,7 +10,7 @@ log = logging.getLogger("shanktuary.camera")
 
 from PySide6.QtCore import QObject, Signal
 
-from .capture import CameraCaptureThread, PoseFrame
+from .capture import CameraCaptureThread, CaptureStats, PoseFrame
 from .pose_processor import PoseProcessor
 from wbb_golf.processing.pose_filter import PoseTrajectoryFilter
 
@@ -38,6 +38,7 @@ class CameraManager(QObject):
     frame_ready = Signal(str, object, object)  # (camera_id, PoseFrame, GolfPoseResult|None)
     camera_error = Signal(str, str)             # (camera_id, error_message)
     settings_applied = Signal(str, int, int, float)  # (camera_id, actual_w, actual_h, actual_fps)
+    capture_stats = Signal(str, object)         # (camera_id, CaptureStats)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -92,6 +93,9 @@ class CameraManager(QObject):
         )
         thread.settings_ready.connect(
             lambda aw, ah, af, cid=camera_id: self.settings_applied.emit(cid, aw, ah, af)
+        )
+        thread.stats_updated.connect(
+            lambda stats, cid=camera_id: self.capture_stats.emit(cid, stats)
         )
         thread.start()
         return camera_id
@@ -175,6 +179,9 @@ class CameraManager(QObject):
         )
         thread.settings_ready.connect(
             lambda aw, ah, af, cid=camera_id: self.settings_applied.emit(cid, aw, ah, af)
+        )
+        thread.stats_updated.connect(
+            lambda stats, cid=camera_id: self.capture_stats.emit(cid, stats)
         )
 
         slot.thread = thread

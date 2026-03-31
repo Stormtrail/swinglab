@@ -920,6 +920,7 @@ class MainWindow(QMainWindow):
             self._camera_mgr.frame_ready.connect(self._on_camera_frame_multi)
             self._camera_mgr.camera_error.connect(self._on_camera_error_multi)
             self._camera_mgr.settings_applied.connect(self._on_settings_applied)
+            self._camera_mgr.capture_stats.connect(self._on_capture_stats)
 
         cam_id = self._camera_mgr.add_camera(
             device, label, width=nw, height=nh, fps=nfps, backend=backend,
@@ -980,6 +981,7 @@ class MainWindow(QMainWindow):
             self._camera_mgr.frame_ready.connect(self._on_camera_frame_multi)
             self._camera_mgr.camera_error.connect(self._on_camera_error_multi)
             self._camera_mgr.settings_applied.connect(self._on_settings_applied)
+            self._camera_mgr.capture_stats.connect(self._on_capture_stats)
 
         cam_id = self._camera_mgr.add_camera(
             device, label, width=nw, height=nh, fps=nfps, backend=backend,
@@ -1070,6 +1072,10 @@ class MainWindow(QMainWindow):
                 f"{camera_id}: {actual_w}x{actual_h} @ {int(actual_fps)}fps",
                 "#00cc66",
             )
+
+    def _on_capture_stats(self, camera_id: str, stats) -> None:
+        """Route capture health stats to the correct camera tab."""
+        self._viz_tabs.update_camera_stats(camera_id, stats)
 
     def _on_camera_frame_multi(self, camera_id: str, pose_frame, result) -> None:
         """Route frame to the correct camera tab."""
