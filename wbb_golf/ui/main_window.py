@@ -24,6 +24,7 @@ from ..processing.compression import CompressionCalculator
 from ..processing.torque import TorqueCalculator
 from ..recording.recorder import SwingRecorder, get_data_dir
 from ..recording.loader import load_recording
+from ..recording.folder_observer import ReplayFolderObserver
 from ..export import TRCWriter, KVAWriter
 from .dashboard_container import DashboardContainer
 from .key_metrics_bar import KeyMetricsBar
@@ -142,6 +143,9 @@ class MainWindow(QMainWindow):
 
         # Review/playback guard — suppresses live camera frames during review
         self._in_review: bool = False
+
+        # Replay folder observer (SHA-26)
+        self._folder_observer: ReplayFolderObserver | None = None
 
         # OBS overlay server
         self._obs: OBSOverlayServer | None = None
@@ -267,6 +271,10 @@ class MainWindow(QMainWindow):
         # Auto-start if backend provided
         if self._backend:
             self._start_backend(self._backend)
+
+        # Replay folder observer (auto-play new recordings)
+        if self._settings.get("auto_replay", False):
+            self._start_folder_observer()
 
         # Auto-start playback if file provided
         if playback_file:
@@ -1358,6 +1366,43 @@ class MainWindow(QMainWindow):
     def _on_audio_trigger_error(self, msg: str) -> None:
         self._controls.set_status(f"Audio trigger: {msg}", "#cc3333")
 
+    # ---- Replay folder observer (SHA-26) ----
+
+    def _on_auto_replay_toggle(self, enabled: bool) -> None:
+        from .settings_config import save_settings
+        self._settings["auto_replay"] = enabled
+        save_settings(self._settings)
+        if enabled:
+            self._start_folder_observer()
+        else:
+            self._stop_folder_observer()
+
+    def _start_folder_observer(self) -> None:
+        if self._folder_observer is not None and self._folder_observer.active:
+            return
+        self._folder_observer = ReplayFolderObserver(get_data_dir(), parent=self)
+        self._folder_observer.new_recording.connect(self._on_new_recording)
+        self._folder_observer.start()
+        self._controls.set_status("Auto-replay active", "#cccc00")
+
+    def _stop_folder_observer(self) -> None:
+        if self._folder_observer is not None:
+            self._folder_observer.stop()
+            self._folder_observer = None
+        self._controls.set_status("Auto-replay stopped", "gray")
+
+    def _on_new_recording(self, path: str) -> None:
+        """Auto-play a newly detected recording if the app is idle."""
+        if self._recorder is not None:
+            return  # still recording
+        if self._playback is not None:
+            return  # already playing back
+        if self._in_review:
+            return  # in review mode
+        if self._auto_capture_active:
+            return  # auto-capture in progress
+        self._start_playback(path)
+
     def _on_details_toggle(self, show: bool) -> None:
         self._details_drawer.setVisible(show)
 
@@ -1424,6 +1469,7 @@ class MainWindow(QMainWindow):
             camera_active=self._camera_active,
             nova_active=self._nova_active,
             audio_active=self._audio_trigger_active,
+            auto_replay=self._folder_observer is not None and self._folder_observer.active,
             current_orientation=self._orientation.value,
             show_benchmarks=self._settings.get("show_benchmarks", False),
             benchmark_gender=self._settings.get("benchmark_gender", "male"),
@@ -1440,6 +1486,7 @@ class MainWindow(QMainWindow):
         dlg.obs_requested.connect(self._on_obs_settings)
         dlg.orientation_changed.connect(self._on_orientation_changed)
         dlg.benchmarks_changed.connect(self._on_benchmarks_changed)
+        dlg.auto_replay_toggled.connect(self._on_auto_replay_toggle)
         dlg.exec()
 
     def _on_orientation_changed(self, value: str) -> None:
@@ -1693,6 +1740,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self._timer.stop()
+        # Stop folder observer
+        if self._folder_observer is not None:
+            self._folder_observer.stop()
+            self._folder_observer = None
         # Save dock layout (only when not in recording mode, since docks are hidden)
         if not self._viz_tabs.is_recording_mode:
             self._viz_tabs.save_layout()

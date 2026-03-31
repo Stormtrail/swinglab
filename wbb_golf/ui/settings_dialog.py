@@ -22,9 +22,11 @@ class SettingsDialog(QDialog):
     obs_requested = Signal()
     orientation_changed = Signal(str)  # "landscape" or "portrait"
     benchmarks_changed = Signal(bool, str, int)  # visible, gender, handicap
+    auto_replay_toggled = Signal(bool)
 
     def __init__(self, *, camera_active: bool, nova_active: bool,
                  audio_active: bool = False,
+                 auto_replay: bool = False,
                  current_orientation: str,
                  show_benchmarks: bool = False,
                  benchmark_gender: str = "male",
@@ -143,6 +145,22 @@ class SettingsDialog(QDialog):
         integ_layout.addLayout(obs_row)
 
         layout.addWidget(integ_group)
+
+        # ── Replay section ──
+        replay_group = QGroupBox("Replay")
+        replay_layout = QVBoxLayout(replay_group)
+
+        self._auto_replay_check = QCheckBox(
+            "Auto-play new recordings from data folder"
+        )
+        self._auto_replay_check.setChecked(auto_replay)
+        self._auto_replay_check.setToolTip(
+            "Watch the data directory and automatically replay newly saved swings"
+        )
+        self._auto_replay_check.toggled.connect(self.auto_replay_toggled.emit)
+        replay_layout.addWidget(self._auto_replay_check)
+
+        layout.addWidget(replay_group)
 
         # ── Benchmarks section ──
         bench_group = QGroupBox("Tour Benchmarks")

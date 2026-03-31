@@ -14,6 +14,7 @@ _DEFAULTS = {
     "benchmark_handicap": 15,
     "audio_threshold": 0.25,
     "audio_cooldown": 2.0,
+    "auto_replay": False,
 }
 
 
