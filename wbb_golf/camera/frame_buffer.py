@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 from collections import deque
 from dataclasses import dataclass
 
@@ -95,6 +96,27 @@ class FrameBuffer:
         new_cap = max(self._capacity, len(frames) + len(existing))
         self._buffer = deque(frames + existing, maxlen=new_cap)
         self._next_index = len(self._buffer)
+
+    def get_frame_by_timestamp(self, target_ts: float) -> BufferedFrame | None:
+        """Return the frame whose timestamp is closest to *target_ts*.
+
+        Uses binary search on the monotonic timestamp sequence for O(log n)
+        lookup, enabling efficient timestamp-based multi-camera synchronisation.
+        """
+        if not self._buffer:
+            return None
+        timestamps = [f.timestamp for f in self._buffer]
+        pos = bisect.bisect_left(timestamps, target_ts)
+        # Pick the closest neighbour
+        if pos == 0:
+            return self._buffer[0]
+        if pos >= len(timestamps):
+            return self._buffer[-1]
+        before = timestamps[pos - 1]
+        after = timestamps[pos]
+        if (target_ts - before) <= (after - target_ts):
+            return self._buffer[pos - 1]
+        return self._buffer[pos]
 
     def clear(self) -> None:
         self._buffer.clear()

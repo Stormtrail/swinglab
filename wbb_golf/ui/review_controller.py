@@ -47,13 +47,25 @@ class ReviewController(QObject):
         # File-backed: track expected next frame to avoid expensive seeks
         self._file_next_frame: dict[str, int] = {}
 
+        # Timestamp-based multi-camera sync (SHA-28):
+        # The primary camera drives the timeline; secondary cameras look up
+        # frames by closest timestamp rather than using the same frame index.
+        self._primary_cam: str = ""
+        self._primary_timestamps: list[float] = []
+
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._on_timer)
 
     # -- loading --------------------------------------------------------------
 
     def load_from_buffers(self, buffers: dict[str, list[BufferedFrame]]) -> None:
-        """Load review data from in-memory frame buffers."""
+        """Load review data from in-memory frame buffers.
+
+        The camera with the most frames becomes the *primary*; its frame
+        indices drive the timeline.  Secondary cameras are synchronised by
+        looking up the frame whose timestamp is closest to the primary's
+        current frame timestamp (SHA-28).
+        """
         self.release()
         self._buffers = buffers
         self._source = "buffers"
@@ -61,6 +73,14 @@ class ReviewController(QObject):
         self._current_frame = 0
         # Estimate actual fps from timestamps in the longest buffer
         self._fps = self._estimate_fps_from_buffers(buffers)
+        # Determine primary camera (most frames) and cache its timestamps
+        self._primary_cam = ""
+        self._primary_timestamps = []
+        if buffers:
+            self._primary_cam = max(buffers, key=lambda k: len(buffers[k]))
+            self._primary_timestamps = [
+                f.timestamp for f in buffers[self._primary_cam]
+            ]
         self._emit_current()
 
     @staticmethod
@@ -163,6 +183,8 @@ class ReviewController(QObject):
         self._captures.clear()
         self._buffers.clear()
         self._file_next_frame.clear()
+        self._primary_cam = ""
+        self._primary_timestamps = []
         self._total_frames = 0
         self._current_frame = 0
         self._source = ""
@@ -208,10 +230,23 @@ class ReviewController(QObject):
         frames: list[ReviewFrame] = []
 
         if self._source == "buffers":
+            # Resolve target timestamp from primary camera (SHA-28)
+            target_ts: float | None = None
+            if (self._primary_timestamps
+                    and 0 <= self._current_frame < len(self._primary_timestamps)):
+                target_ts = self._primary_timestamps[self._current_frame]
+
             for cam_id, buf in self._buffers.items():
-                idx = self._current_frame
-                if 0 <= idx < len(buf):
-                    bf = buf[idx]
+                bf: BufferedFrame | None = None
+                if cam_id == self._primary_cam:
+                    # Primary: direct index lookup (always correct)
+                    idx = self._current_frame
+                    if 0 <= idx < len(buf):
+                        bf = buf[idx]
+                elif target_ts is not None and buf:
+                    # Secondary: timestamp-based nearest-frame lookup
+                    bf = self._find_nearest(buf, target_ts)
+                if bf is not None:
                     frames.append(ReviewFrame(
                         camera_id=cam_id,
                         image=bf.image,
@@ -244,3 +279,21 @@ class ReviewController(QObject):
 
         self.frame_changed.emit(frames)
         self.position_changed.emit(self._current_frame, self._total_frames)
+
+    @staticmethod
+    def _find_nearest(buf: list[BufferedFrame], target_ts: float) -> BufferedFrame | None:
+        """Binary-search *buf* for the frame closest to *target_ts*."""
+        import bisect
+        if not buf:
+            return None
+        timestamps = [f.timestamp for f in buf]
+        pos = bisect.bisect_left(timestamps, target_ts)
+        if pos == 0:
+            return buf[0]
+        if pos >= len(buf):
+            return buf[-1]
+        before = timestamps[pos - 1]
+        after = timestamps[pos]
+        if (target_ts - before) <= (after - target_ts):
+            return buf[pos - 1]
+        return buf[pos]

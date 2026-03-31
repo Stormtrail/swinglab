@@ -132,3 +132,66 @@ class TestFrameBuffer:
         fb.start_recording()
         fb.push(_dummy_image(2), 1.0)
         assert len(snapshot) == 1
+
+
+class TestGetFrameByTimestamp:
+    """Tests for timestamp-based frame lookup (SHA-28)."""
+
+    def test_exact_match(self):
+        fb = FrameBuffer(capacity=10)
+        fb.start_recording()
+        for i in range(5):
+            fb.push(_dummy_image(i), float(i))
+        frame = fb.get_frame_by_timestamp(2.0)
+        assert frame is not None
+        assert frame.timestamp == 2.0
+
+    def test_nearest_before(self):
+        fb = FrameBuffer(capacity=10)
+        fb.start_recording()
+        for i in range(5):
+            fb.push(_dummy_image(i), float(i))
+        # 1.3 is closer to 1.0 than 2.0
+        frame = fb.get_frame_by_timestamp(1.3)
+        assert frame is not None
+        assert frame.timestamp == 1.0
+
+    def test_nearest_after(self):
+        fb = FrameBuffer(capacity=10)
+        fb.start_recording()
+        for i in range(5):
+            fb.push(_dummy_image(i), float(i))
+        # 1.7 is closer to 2.0 than 1.0
+        frame = fb.get_frame_by_timestamp(1.7)
+        assert frame is not None
+        assert frame.timestamp == 2.0
+
+    def test_before_all(self):
+        fb = FrameBuffer(capacity=10)
+        fb.start_recording()
+        for i in range(5):
+            fb.push(_dummy_image(i), float(i) + 10.0)
+        frame = fb.get_frame_by_timestamp(0.0)
+        assert frame is not None
+        assert frame.timestamp == 10.0  # first frame
+
+    def test_after_all(self):
+        fb = FrameBuffer(capacity=10)
+        fb.start_recording()
+        for i in range(5):
+            fb.push(_dummy_image(i), float(i))
+        frame = fb.get_frame_by_timestamp(100.0)
+        assert frame is not None
+        assert frame.timestamp == 4.0  # last frame
+
+    def test_empty_buffer(self):
+        fb = FrameBuffer(capacity=10)
+        assert fb.get_frame_by_timestamp(1.0) is None
+
+    def test_single_frame(self):
+        fb = FrameBuffer(capacity=10)
+        fb.start_recording()
+        fb.push(_dummy_image(0), 5.0)
+        assert fb.get_frame_by_timestamp(5.0).timestamp == 5.0
+        assert fb.get_frame_by_timestamp(0.0).timestamp == 5.0
+        assert fb.get_frame_by_timestamp(99.0).timestamp == 5.0
