@@ -144,14 +144,19 @@ class CoPCalculator:
     Noise gate: readings below ``noise_floor_kg`` are zeroed out per-sensor
     before CoP computation. Based on Cleland et al. 2023 recommendation
     of a 5% body-mass threshold to exclude sensor noise.
+
+    The default per-sensor noise floor (0.3 kg) filters residual drift after
+    taring that would otherwise produce phantom 15-20% pressure readings on
+    one side of the board (see SHA-36).
     """
 
-    MIN_TOTAL = 0.5  # minimum total load in kg to compute valid CoP
+    DEFAULT_NOISE_FLOOR = 0.3  # kg per sensor — filters post-tare drift
+    MIN_TOTAL = 2.0  # minimum total load in kg to compute valid CoP
 
-    def __init__(self, noise_floor_kg: float = 0.0,
+    def __init__(self, noise_floor_kg: float | None = None,
                  board_width: float = BOARD_WIDTH,
                  board_length: float = BOARD_LENGTH) -> None:
-        self._noise_floor = noise_floor_kg
+        self._noise_floor = noise_floor_kg if noise_floor_kg is not None else self.DEFAULT_NOISE_FLOOR
         self._board_width = board_width
         self._board_length = board_length
 

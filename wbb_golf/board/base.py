@@ -72,12 +72,17 @@ class TareOffsets:
     bottom_right: float = 0.0
 
     def apply(self, reading: SensorReading) -> SensorReading:
-        """Return a new SensorReading with tare offsets subtracted."""
+        """Return a new SensorReading with tare offsets subtracted.
+
+        Values are clamped to zero — negative weight is physically impossible
+        and unclamped negatives cause asymmetric zeroing that produces phantom
+        pressure readings on one side of the board (see SHA-36).
+        """
         return SensorReading(
-            top_left=reading.top_left - self.top_left,
-            top_right=reading.top_right - self.top_right,
-            bottom_left=reading.bottom_left - self.bottom_left,
-            bottom_right=reading.bottom_right - self.bottom_right,
+            top_left=max(0.0, reading.top_left - self.top_left),
+            top_right=max(0.0, reading.top_right - self.top_right),
+            bottom_left=max(0.0, reading.bottom_left - self.bottom_left),
+            bottom_right=max(0.0, reading.bottom_right - self.bottom_right),
             timestamp=reading.timestamp,
         )
 

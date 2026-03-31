@@ -122,10 +122,13 @@ class MainWindow(QMainWindow):
         self._auto_capture_active: bool = False
         self._nova_connected: bool = False
 
-        # Tare state
+        # Tare state — auto-tare fires on first readings from a new board
+        # connection, zeroing out resting sensor offsets that would otherwise
+        # appear as phantom 15-20% pressure on one side (SHA-36).
         self._tare_offsets: "TareOffsets | None" = None
         self._tare_collecting: bool = False
         self._tare_samples: list = []
+        self._auto_tare_pending: bool = True  # triggers on first backend read
 
         # Board orientation
         from .settings_config import load_settings
@@ -316,6 +319,11 @@ class MainWindow(QMainWindow):
         self._compression_calc.reset()
         self._torque_calc.reset()
 
+        # Reset auto-tare for new connection (SHA-36)
+        self._auto_tare_pending = True
+        self._tare_offsets = None
+        self._bw_norm.reset()
+
         kind = "Simulator" if isinstance(backend, SimulatorBackend) else "Board"
         self._controls.set_status(f"{kind} active", "#00cc66")
 
@@ -349,6 +357,10 @@ class MainWindow(QMainWindow):
             self._velocity_calc.reset()
             self._compression_calc.reset()
             self._torque_calc.reset()
+            # Reset auto-tare for new connection (SHA-36)
+            self._auto_tare_pending = True
+            self._tare_offsets = None
+            self._bw_norm.reset()
             self._controls.set_status("Dual WBB active", "#00cc66")
             if not self._timer.isActive():
                 self._timer.start(self.UPDATE_INTERVAL_MS)
@@ -731,6 +743,13 @@ class MainWindow(QMainWindow):
                 # only apply the combined remap for single-board backends.
                 if not hasattr(self._backend, 'orientation'):
                     reading = remap_for_orientation(reading, self._orientation)
+
+                # Auto-tare on first readings from a new connection (SHA-36)
+                if self._auto_tare_pending and not self._tare_collecting:
+                    self._auto_tare_pending = False
+                    self._tare_collecting = True
+                    self._tare_samples = []
+                    log.info("Auto-tare started on board connection")
 
                 # Tare collection: gather 50 samples then compute offsets
                 if self._tare_collecting:

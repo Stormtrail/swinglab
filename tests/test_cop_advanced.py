@@ -1,10 +1,10 @@
-"""Tests for CoP advanced features: body-weight normalization, noise gate, stability."""
+"""Tests for CoP advanced features: body-weight normalization, noise gate, stability, tare."""
 
 import math
 
 import pytest
 
-from wbb_golf.board.base import SensorReading
+from wbb_golf.board.base import SensorReading, TareOffsets
 from wbb_golf.processing.cop import (
     BodyWeightNormalizer,
     CoPCalculator,
@@ -71,12 +71,21 @@ class TestBodyWeightNormalizer:
 # ---- CoPCalculator noise gate ----
 
 class TestCoPNoiseGate:
-    def test_no_noise_gate_by_default(self):
+    def test_default_noise_floor_gates_drift(self):
+        """Default noise floor (0.3 kg) filters post-tare drift (SHA-36)."""
         calc = CoPCalculator()
+        # Small residuals below default noise floor are gated out
         r = _reading(tl=0.2, tr=0.2, bl=0.2, br=0.2)
         s = calc.compute(r)
+        assert s is None  # all sensors gated, total below MIN_TOTAL
+
+    def test_explicit_zero_noise_floor(self):
+        """Explicit noise_floor_kg=0.0 passes all positive values."""
+        calc = CoPCalculator(noise_floor_kg=0.0)
+        r = _reading(tl=1.0, tr=1.0, bl=1.0, br=1.0)
+        s = calc.compute(r)
         assert s is not None
-        assert s.total_kg == pytest.approx(0.8)
+        assert s.total_kg == pytest.approx(4.0)
 
     def test_noise_gate_zeros_small_sensors(self):
         calc = CoPCalculator(noise_floor_kg=1.0)
@@ -175,3 +184,56 @@ class TestCoPStability:
             stab.update(r * math.cos(angle), r * math.sin(angle))
         # RMS of points on circle of radius r = r (since mean is ~0)
         assert stab.rms_sway_mm == pytest.approx(r, abs=0.1)
+
+
+# ---- TareOffsets negative clamping (SHA-36) ----
+
+class TestTareOffsetsClamping:
+    def test_apply_clamps_negatives_to_zero(self):
+        """Post-tare values must never go negative (physically impossible)."""
+        offsets = TareOffsets(top_left=5.0, top_right=5.0,
+                             bottom_left=5.0, bottom_right=5.0)
+        # Reading below tare level → would produce negatives without clamping
+        reading = _reading(tl=3.0, tr=4.0, bl=2.0, br=6.0)
+        result = offsets.apply(reading)
+        assert result.top_left == 0.0      # 3.0 - 5.0 → clamped to 0
+        assert result.top_right == 0.0     # 4.0 - 5.0 → clamped to 0
+        assert result.bottom_left == 0.0   # 2.0 - 5.0 → clamped to 0
+        assert result.bottom_right == pytest.approx(1.0)  # 6.0 - 5.0 = 1.0
+
+    def test_apply_preserves_positive_residuals(self):
+        """Values above tare level pass through normally."""
+        offsets = TareOffsets(top_left=2.0, top_right=2.0,
+                             bottom_left=2.0, bottom_right=2.0)
+        reading = _reading(tl=5.0, tr=7.0, bl=4.0, br=6.0)
+        result = offsets.apply(reading)
+        assert result.top_left == pytest.approx(3.0)
+        assert result.top_right == pytest.approx(5.0)
+        assert result.bottom_left == pytest.approx(2.0)
+        assert result.bottom_right == pytest.approx(4.0)
+
+    def test_asymmetric_drift_no_phantom_pressure(self):
+        """SHA-36 scenario: asymmetric post-tare drift must not produce phantom readings.
+
+        Without clamping, sensors that drift negative after tare reduce the
+        denominator, inflating percentages on the positive side to 15-20%.
+        With clamping + noise floor, these residuals are filtered out.
+        """
+        # Simulate tare offsets from calibration
+        offsets = TareOffsets(top_left=10.0, top_right=10.0,
+                             bottom_left=10.0, bottom_right=10.0)
+        # Sensor drift: left sensors drift up slightly, right drift down
+        drifted = _reading(tl=10.3, tr=9.8, bl=10.2, br=9.7)
+        tared = offsets.apply(drifted)
+
+        # Left sensors: small positive residuals (0.3, 0.2)
+        assert tared.top_left == pytest.approx(0.3)
+        assert tared.bottom_left == pytest.approx(0.2)
+        # Right sensors: clamped to zero (would have been -0.2, -0.3)
+        assert tared.top_right == 0.0
+        assert tared.bottom_right == 0.0
+
+        # CoPCalculator with default noise floor should reject this
+        calc = CoPCalculator()
+        sample = calc.compute(tared)
+        assert sample is None  # residuals below noise floor + MIN_TOTAL
