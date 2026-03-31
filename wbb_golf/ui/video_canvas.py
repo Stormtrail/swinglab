@@ -48,6 +48,7 @@ class VideoCanvas(QWidget):
         self._active_color: str = "#ff0000"
         self._pen_width: float = 2.0
         self._spatial_cal: SpatialCalibration | None = None
+        self._stab_offset: tuple[float, float] = (0.0, 0.0)
         self.setMouseTracking(False)
 
     # --- Public API ---
@@ -62,6 +63,10 @@ class VideoCanvas(QWidget):
 
     def set_color(self, color: str) -> None:
         self._active_color = color
+
+    def set_stabilization_offset(self, dx: float, dy: float) -> None:
+        """Set the per-frame stabilization translation (normalised 0-1)."""
+        self._stab_offset = (dx, dy)
 
     def set_spatial_calibration(self, cal: SpatialCalibration | None) -> None:
         """Set or clear spatial calibration for distance labels."""
@@ -123,8 +128,17 @@ class VideoCanvas(QWidget):
         # this avoids a per-frame QPixmap allocation and lets Qt's paint
         # engine handle the scaling (often hardware-accelerated).
         rx, ry, rw, rh = self._video_rect()
+        dx_norm, dy_norm = self._stab_offset
         if rw > 0 and rh > 0:
-            painter.drawPixmap(rx, ry, rw, rh, self._pixmap)
+            if dx_norm != 0.0 or dy_norm != 0.0:
+                dx_px = int(dx_norm * rw)
+                dy_px = int(dy_norm * rh)
+                painter.save()
+                painter.setClipRect(rx, ry, rw, rh)
+                painter.drawPixmap(rx + dx_px, ry + dy_px, rw, rh, self._pixmap)
+                painter.restore()
+            else:
+                painter.drawPixmap(rx, ry, rw, rh, self._pixmap)
 
         # Draw committed annotations
         for ann in self._store.annotations:

@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt, QPointF, Signal
 from wbb_golf.camera.capture import CaptureStats
 from wbb_golf.camera.com_estimator import SEGMENTS, _get_point
 from wbb_golf.camera.annotations import ClubHeadTrailStore
+from wbb_golf.camera.image_stabilizer import ImageStabilizer, StabilizationAnchor
 from .video_canvas import VideoCanvas
 from .drawing_toolbar import DrawingToolbar
 from . import theme
@@ -64,6 +65,7 @@ class CameraTabWidget(QWidget):
         self._last_pixmap: QPixmap | None = None  # frozen frame for calibration dialog
         self._frame_width: int = 640
         self._frame_height: int = 480
+        self._stabilizer: ImageStabilizer | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -74,6 +76,16 @@ class CameraTabWidget(QWidget):
 
         self._canvas = VideoCanvas()
         layout.addWidget(self._canvas, stretch=1)
+
+        # Stabilize toggle button (right-click for anchor selection)
+        self._stab_btn = QPushButton("Stabilize")
+        self._stab_btn.setToolTip("Lock view to tracked body point (right-click for anchor)")
+        self._stab_btn.setCheckable(True)
+        self._stab_btn.setCursor(Qt.PointingHandCursor)
+        self._stab_btn.toggled.connect(self._on_stabilize_toggled)
+        self._stab_btn.setContextMenuPolicy(Qt.CustomContextMenu)
+        self._stab_btn.customContextMenuRequested.connect(self._on_stab_context)
+        self._toolbar.layout().addWidget(self._stab_btn)
 
         # Scale calibration button
         self._scale_btn = QPushButton("Scale")
@@ -188,6 +200,17 @@ class CameraTabWidget(QWidget):
 
             painter.end()
 
+        # Apply stabilization offset before handing pixmap to canvas
+        if self._stabilizer is not None and pose_frame.landmarks:
+            dx, dy = self._stabilizer.update(pose_frame.landmarks)
+            self._canvas.set_stabilization_offset(dx, dy)
+        else:
+            if self._stabilizer is not None:
+                dx, dy = self._stabilizer.update(None)
+                self._canvas.set_stabilization_offset(dx, dy)
+            else:
+                self._canvas.set_stabilization_offset(0.0, 0.0)
+
         self._canvas.set_pixmap(pixmap)
 
     def show_playback_frame(self, frame_bgr, landmarks=None) -> None:
@@ -209,10 +232,20 @@ class CameraTabWidget(QWidget):
             self._draw_trail(painter, w, h)
             painter.end()
 
+        # Stabilization during playback
+        if self._stabilizer is not None:
+            dx, dy = self._stabilizer.update(landmarks)
+            self._canvas.set_stabilization_offset(dx, dy)
+        else:
+            self._canvas.set_stabilization_offset(0.0, 0.0)
+
         self._canvas.set_pixmap(pixmap)
 
     def clear_data(self) -> None:
         """Reset to placeholder state."""
+        if self._stabilizer is not None:
+            self._stabilizer.reset()
+        self._canvas.set_stabilization_offset(0.0, 0.0)
         self._canvas.set_pixmap(None)
         self._canvas.annotation_store.clear()
         self._canvas.update()
@@ -276,6 +309,7 @@ class CameraTabWidget(QWidget):
             f"}}"
             f"QPushButton:hover {{ background: {t['button_bg']}; color: {t['text']}; }}"
         )
+        self._update_stab_btn_style()
         self._update_scale_btn_style()
 
     def contextMenuEvent(self, event) -> None:
@@ -309,6 +343,59 @@ class CameraTabWidget(QWidget):
 
     def _on_clear_trail(self) -> None:
         self._trail_store.clear()
+
+    def _on_stabilize_toggled(self, checked: bool) -> None:
+        """Toggle image stabilization on/off."""
+        if checked:
+            self._stabilizer = ImageStabilizer(StabilizationAnchor.MID_HIP)
+        else:
+            self._stabilizer = None
+            self._canvas.set_stabilization_offset(0.0, 0.0)
+        self._update_stab_btn_style()
+
+    def _on_stab_context(self, pos) -> None:
+        """Show anchor selection menu on right-click."""
+        t = theme.current_theme()
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            f"QMenu {{ background: {t['surface']}; color: {t['text']}; border: 1px solid {t['border']}; }}"
+            f"QMenu::item:selected {{ background: {t['button_active']}; }}"
+        )
+        current_anchor = self._stabilizer.anchor if self._stabilizer else None
+        for anchor in StabilizationAnchor:
+            label = anchor.value.replace("_", " ").title()
+            action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(anchor == current_anchor)
+            action.setData(anchor)
+
+        chosen = menu.exec(self._stab_btn.mapToGlobal(pos))
+        if chosen is not None:
+            anchor = chosen.data()
+            self._stabilizer = ImageStabilizer(anchor)
+            self._stab_btn.setChecked(True)
+            self._update_stab_btn_style()
+
+    def _update_stab_btn_style(self) -> None:
+        """Highlight the Stabilize button when active."""
+        t = theme.current_theme()
+        if self._stabilizer is not None:
+            self._stab_btn.setStyleSheet(
+                f"QPushButton {{"
+                f"  padding: 2px 6px; font-size: 10px; border: none;"
+                f"  background: {t['button_active']}; color: #00e5ff;"
+                f"  border-radius: 3px; font-weight: bold;"
+                f"}}"
+            )
+        else:
+            self._stab_btn.setStyleSheet(
+                f"QPushButton {{"
+                f"  padding: 2px 6px; font-size: 10px; border: none;"
+                f"  background: transparent; color: {t['text_secondary']};"
+                f"  border-radius: 3px;"
+                f"}}"
+                f"QPushButton:hover {{ background: {t['button_bg']}; color: {t['text']}; }}"
+            )
 
     def _on_scale_clicked(self) -> None:
         """Open spatial calibration dialog on a frozen video frame."""
