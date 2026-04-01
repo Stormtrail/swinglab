@@ -4,7 +4,7 @@ import os
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QGroupBox,
-    QGridLayout, QListWidget, QListWidgetItem,
+    QGridLayout, QListWidget, QListWidgetItem, QPushButton,
 )
 from PySide6.QtCore import Qt, Signal
 
@@ -19,6 +19,7 @@ class LaunchMonitorTab(QWidget):
     """Displays ball data, club data, and shot history from the Nova launch monitor."""
 
     replay_requested = Signal(str)  # emits CSV path
+    nova_connect_requested = Signal(bool)  # True=start, False=stop
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -27,8 +28,20 @@ class LaunchMonitorTab(QWidget):
         # --- Left panel: connection status + data groups ---
         left = QVBoxLayout()
 
+        # Connection row: status + connect button
+        conn_row = QHBoxLayout()
         self._status_label = QLabel("Launch monitor inactive")
-        left.addWidget(self._status_label)
+        conn_row.addWidget(self._status_label, stretch=1)
+
+        self._connect_btn = QPushButton("Connect Nova")
+        self._connect_btn.setMinimumWidth(120)
+        self._connect_btn.setStyleSheet(
+            "background: #22aa44; color: white; padding: 6px 14px;"
+            " font-weight: bold; border-radius: 4px;"
+        )
+        self._connect_btn.clicked.connect(self._on_connect_clicked)
+        conn_row.addWidget(self._connect_btn)
+        left.addLayout(conn_row)
 
         # Ball Data group
         self._ball_group = QGroupBox("Ball Data")
@@ -170,12 +183,28 @@ class LaunchMonitorTab(QWidget):
         if os.path.isfile(csv_path):
             self.replay_requested.emit(csv_path)
 
+    def _on_connect_clicked(self) -> None:
+        start = not self._connected
+        self.nova_connect_requested.emit(start)
+
     def set_connection_status(self, connected: bool, text: str) -> None:
-        """Update the connection status label."""
+        """Update the connection status label and toggle the connect button."""
         self._connected = connected
         self._status_label.setText(text)
         color = "#00cc66" if connected else theme.current_theme()["text_muted"]
         self._status_label.setStyleSheet(f"font-size: 14px; color: {color}; padding: 4px;")
+        if connected:
+            self._connect_btn.setText("Disconnect")
+            self._connect_btn.setStyleSheet(
+                "background: #aa3333; color: white; padding: 6px 14px;"
+                " font-weight: bold; border-radius: 4px;"
+            )
+        else:
+            self._connect_btn.setText("Connect Nova")
+            self._connect_btn.setStyleSheet(
+                "background: #22aa44; color: white; padding: 6px 14px;"
+                " font-weight: bold; border-radius: 4px;"
+            )
 
     def clear_data(self) -> None:
         """Reset all labels and history."""

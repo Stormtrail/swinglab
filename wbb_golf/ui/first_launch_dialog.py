@@ -1,9 +1,10 @@
-"""First-launch wizard showing OS-specific Bluetooth pairing instructions."""
+"""First-launch wizard — multi-step setup for board, camera, and launch monitor."""
 
 import sys
 
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QLabel, QPushButton, QHBoxLayout,
+    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QStackedWidget, QWidget,
 )
 from PySide6.QtCore import Qt, Signal
 
@@ -18,7 +19,7 @@ def _detect_os() -> str:
     return "linux"
 
 
-_INSTRUCTIONS = {
+_BT_INSTRUCTIONS = {
     "windows": (
         "Windows Bluetooth Setup",
         "<ol>"
@@ -77,82 +78,308 @@ _INSTRUCTIONS = {
     ),
 }
 
+# Shared button styles
+_BTN_PRIMARY = (
+    "background: #22aa44; color: white; padding: 8px 16px;"
+    " font-weight: bold; border-radius: 4px;"
+)
+_BTN_SECONDARY = (
+    "background: #2266aa; color: white; padding: 8px 16px;"
+    " font-weight: bold; border-radius: 4px;"
+)
+_BTN_SKIP = (
+    "padding: 8px 16px; border-radius: 4px;"
+)
+
 
 class FirstLaunchDialog(QDialog):
-    """Shows OS-specific Bluetooth pairing instructions on first launch."""
+    """Multi-step first-launch wizard for board, camera, and launch monitor."""
 
     pair_requested = Signal()
     connect_requested = Signal()
+    camera_requested = Signal()   # enable camera
+    nova_requested = Signal()     # enable Nova
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        os_key = _detect_os()
-        title, body_html = _INSTRUCTIONS[os_key]
-
         self.setWindowTitle("Welcome to Shanktuary Swing Lab")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(540)
+        self.setMinimumHeight(420)
         self.setModal(True)
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(12)
+        layout.setSpacing(0)
 
-        welcome = QLabel("Welcome to Shanktuary Swing Lab!")
-        welcome.setAlignment(Qt.AlignCenter)
-        welcome.setStyleSheet("font-size: 18px; font-weight: bold; padding: 8px;")
-        layout.addWidget(welcome)
+        self._stack = QStackedWidget()
+        layout.addWidget(self._stack, stretch=1)
+
+        # Build pages
+        self._build_welcome_page()
+        self._build_board_page()
+        self._build_camera_page()
+        self._build_nova_page()
+        self._build_done_page()
+
+        self._stack.setCurrentIndex(0)
+        self._apply_theme()
+
+    # -- Page builders --------------------------------------------------------
+
+    def _build_welcome_page(self) -> None:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setSpacing(12)
+        lay.addStretch()
+
+        title = QLabel("Welcome to Shanktuary Swing Lab!")
+        title.setAlignment(Qt.AlignCenter)
+        title.setStyleSheet("font-size: 20px; font-weight: bold; padding: 8px;")
+        lay.addWidget(title)
 
         subtitle = QLabel(
-            "Let's get your Wii Balance Board connected.\n"
-            "Follow the steps below for your operating system."
+            "Let's get you set up. We'll walk through each piece of\n"
+            "equipment you have so the app is ready to go."
         )
         subtitle.setAlignment(Qt.AlignCenter)
         subtitle.setWordWrap(True)
-        subtitle.setStyleSheet("font-size: 13px; padding-bottom: 8px;")
-        layout.addWidget(subtitle)
+        subtitle.setStyleSheet("font-size: 14px; padding: 8px;")
+        lay.addWidget(subtitle)
+
+        features = QLabel(
+            "<p style='font-size: 13px; line-height: 1.6;'>"
+            "<b>Swing Lab supports:</b></p>"
+            "<ul style='font-size: 13px; line-height: 1.6;'>"
+            "<li><b>Wii Balance Board</b> \u2014 pressure and weight shift analysis</li>"
+            "<li><b>Camera</b> \u2014 video capture with skeleton tracking</li>"
+            "<li><b>Launch Monitor (Nova)</b> \u2014 ball and club data with auto-capture</li>"
+            "</ul>"
+            "<p style='font-size: 13px;'>You can skip anything you don't have \u2014 "
+            "come back to Settings any time.</p>"
+        )
+        features.setWordWrap(True)
+        features.setTextFormat(Qt.RichText)
+        lay.addWidget(features)
+
+        lay.addStretch()
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        start_btn = QPushButton("Let's Go")
+        start_btn.setMinimumWidth(140)
+        start_btn.setStyleSheet(_BTN_PRIMARY)
+        start_btn.clicked.connect(lambda: self._stack.setCurrentIndex(1))
+        btn_row.addWidget(start_btn)
+        btn_row.addStretch()
+        lay.addLayout(btn_row)
+
+        self._stack.addWidget(page)
+
+    def _build_board_page(self) -> None:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setSpacing(12)
+
+        header = QLabel("Step 1: Balance Board")
+        header.setStyleSheet("font-size: 16px; font-weight: bold; padding: 4px;")
+        lay.addWidget(header)
+
+        question = QLabel("Do you have a Wii Balance Board to connect?")
+        question.setStyleSheet("font-size: 14px; padding: 4px;")
+        lay.addWidget(question)
+
+        os_key = _detect_os()
+        title, body_html = _BT_INSTRUCTIONS[os_key]
 
         heading = QLabel(title)
-        heading.setStyleSheet("font-size: 15px; font-weight: bold;")
-        layout.addWidget(heading)
+        heading.setStyleSheet("font-size: 14px; font-weight: bold; padding-top: 4px;")
+        lay.addWidget(heading)
 
         instructions = QLabel(body_html)
         instructions.setWordWrap(True)
         instructions.setTextFormat(Qt.RichText)
-        instructions.setStyleSheet("font-size: 13px; line-height: 1.4;")
-        layout.addWidget(instructions)
+        instructions.setStyleSheet("font-size: 12px; line-height: 1.3;")
+        lay.addWidget(instructions)
+
+        lay.addStretch()
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
 
-        # Show Pair Board button on Windows
         if os_key == "windows":
             pair_btn = QPushButton("Pair Board")
             pair_btn.setMinimumWidth(120)
-            pair_btn.setStyleSheet(
-                "background: #2266aa; color: white; padding: 8px 16px;"
-                " font-weight: bold; border-radius: 4px;"
-            )
+            pair_btn.setStyleSheet(_BTN_SECONDARY)
             pair_btn.clicked.connect(self.pair_requested.emit)
             btn_row.addWidget(pair_btn)
 
         connect_btn = QPushButton("Connect Board")
         connect_btn.setMinimumWidth(120)
-        connect_btn.setStyleSheet(
-            "background: #22aa44; color: white; padding: 8px 16px;"
-            " font-weight: bold; border-radius: 4px;"
-        )
+        connect_btn.setStyleSheet(_BTN_PRIMARY)
         connect_btn.clicked.connect(self.connect_requested.emit)
         btn_row.addWidget(connect_btn)
 
-        ok_btn = QPushButton("Got it!")
-        ok_btn.setMinimumWidth(120)
-        ok_btn.clicked.connect(self.accept)
-        btn_row.addWidget(ok_btn)
+        skip_btn = QPushButton("Skip")
+        skip_btn.setMinimumWidth(80)
+        skip_btn.setStyleSheet(_BTN_SKIP)
+        skip_btn.clicked.connect(lambda: self._stack.setCurrentIndex(2))
+        btn_row.addWidget(skip_btn)
+
+        next_btn = QPushButton("Next \u2192")
+        next_btn.setMinimumWidth(80)
+        next_btn.setStyleSheet(_BTN_SKIP)
+        next_btn.clicked.connect(lambda: self._stack.setCurrentIndex(2))
+        btn_row.addWidget(next_btn)
         btn_row.addStretch()
-        layout.addLayout(btn_row)
+        lay.addLayout(btn_row)
 
-        self._apply_theme()
+        self._stack.addWidget(page)
 
-    def _apply_theme(self):
+    def _build_camera_page(self) -> None:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setSpacing(12)
+
+        header = QLabel("Step 2: Camera")
+        header.setStyleSheet("font-size: 16px; font-weight: bold; padding: 4px;")
+        lay.addWidget(header)
+
+        question = QLabel("Do you want to set up a camera for video capture?")
+        question.setStyleSheet("font-size: 14px; padding: 4px;")
+        lay.addWidget(question)
+
+        info = QLabel(
+            "<p style='font-size: 13px; line-height: 1.5;'>"
+            "Swing Lab can capture video from any webcam and overlay a "
+            "<b>skeleton tracker</b> (MediaPipe) for pose analysis.</p>"
+            "<p style='font-size: 13px; line-height: 1.5;'>"
+            "When paired with a launch monitor, video is <b>automatically clipped</b> "
+            "with each shot so you can review your swing instantly.</p>"
+            "<p style='font-size: 13px; line-height: 1.5; color: #999;'>"
+            "You can add or remove cameras later from Settings \u2192 Integrations.</p>"
+        )
+        info.setWordWrap(True)
+        info.setTextFormat(Qt.RichText)
+        lay.addWidget(info)
+
+        lay.addStretch()
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+
+        yes_btn = QPushButton("Enable Camera")
+        yes_btn.setMinimumWidth(140)
+        yes_btn.setStyleSheet(_BTN_PRIMARY)
+        yes_btn.clicked.connect(self._on_camera_yes)
+        btn_row.addWidget(yes_btn)
+
+        skip_btn = QPushButton("Skip")
+        skip_btn.setMinimumWidth(80)
+        skip_btn.setStyleSheet(_BTN_SKIP)
+        skip_btn.clicked.connect(lambda: self._stack.setCurrentIndex(3))
+        btn_row.addWidget(skip_btn)
+        btn_row.addStretch()
+        lay.addLayout(btn_row)
+
+        self._stack.addWidget(page)
+
+    def _build_nova_page(self) -> None:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setSpacing(12)
+
+        header = QLabel("Step 3: Launch Monitor")
+        header.setStyleSheet("font-size: 16px; font-weight: bold; padding: 4px;")
+        lay.addWidget(header)
+
+        question = QLabel("Do you have a launch monitor (e.g. Full Swing KIT / Nova)?")
+        question.setStyleSheet("font-size: 14px; padding: 4px;")
+        lay.addWidget(question)
+
+        info = QLabel(
+            "<p style='font-size: 13px; line-height: 1.5;'>"
+            "Swing Lab connects to the <b>Nova launch monitor</b> via your local network "
+            "to receive ball speed, spin, launch angle, and club data in real time.</p>"
+            "<p style='font-size: 13px; line-height: 1.5;'>"
+            "Shots are recorded automatically and linked with video and force plate data "
+            "for complete swing analysis.</p>"
+            "<p style='font-size: 13px; line-height: 1.5; color: #999;'>"
+            "You can enable or disable this later from Settings \u2192 Integrations.</p>"
+        )
+        info.setWordWrap(True)
+        info.setTextFormat(Qt.RichText)
+        lay.addWidget(info)
+
+        lay.addStretch()
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+
+        yes_btn = QPushButton("Connect Nova")
+        yes_btn.setMinimumWidth(140)
+        yes_btn.setStyleSheet(_BTN_PRIMARY)
+        yes_btn.clicked.connect(self._on_nova_yes)
+        btn_row.addWidget(yes_btn)
+
+        skip_btn = QPushButton("Skip")
+        skip_btn.setMinimumWidth(80)
+        skip_btn.setStyleSheet(_BTN_SKIP)
+        skip_btn.clicked.connect(lambda: self._stack.setCurrentIndex(4))
+        btn_row.addWidget(skip_btn)
+        btn_row.addStretch()
+        lay.addLayout(btn_row)
+
+        self._stack.addWidget(page)
+
+    def _build_done_page(self) -> None:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setSpacing(12)
+        lay.addStretch()
+
+        title = QLabel("You're all set!")
+        title.setAlignment(Qt.AlignCenter)
+        title.setStyleSheet("font-size: 20px; font-weight: bold; padding: 8px;")
+        lay.addWidget(title)
+
+        tips = QLabel(
+            "<p style='font-size: 13px; line-height: 1.6; text-align: center;'>"
+            "You can change any of these settings at any time from the "
+            "<b>Settings</b> button in the toolbar.</p>"
+            "<p style='font-size: 13px; line-height: 1.6; text-align: center;'>"
+            "<b>Tip:</b> Swing Lab also has an <b>OBS overlay</b> that streams "
+            "live data to a browser source \u2014 look for it in Settings \u2192 "
+            "Integrations \u2192 Configure OBS.</p>"
+        )
+        tips.setWordWrap(True)
+        tips.setTextFormat(Qt.RichText)
+        tips.setAlignment(Qt.AlignCenter)
+        lay.addWidget(tips)
+
+        lay.addStretch()
+
+        btn_row = QHBoxLayout()
+        btn_row.addStretch()
+        done_btn = QPushButton("Start Using Swing Lab")
+        done_btn.setMinimumWidth(200)
+        done_btn.setStyleSheet(_BTN_PRIMARY)
+        done_btn.clicked.connect(self.accept)
+        btn_row.addWidget(done_btn)
+        btn_row.addStretch()
+        lay.addLayout(btn_row)
+
+        self._stack.addWidget(page)
+
+    # -- Handlers -------------------------------------------------------------
+
+    def _on_camera_yes(self) -> None:
+        self.camera_requested.emit()
+        self._stack.setCurrentIndex(3)
+
+    def _on_nova_yes(self) -> None:
+        self.nova_requested.emit()
+        self._stack.setCurrentIndex(4)
+
+    def _apply_theme(self) -> None:
         t = theme.current_theme()
         self.setStyleSheet(
             f"QDialog {{ background: {t['dialog_bg']}; color: {t['text']}; }}"

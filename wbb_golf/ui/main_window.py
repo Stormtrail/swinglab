@@ -222,6 +222,7 @@ class MainWindow(QMainWindow):
         self._controls.calibrate_clicked.connect(self._on_calibrate)
         self._controls.details_clicked.connect(self._on_details_toggle)
         self._controls.settings_clicked.connect(self._on_settings)
+        self._controls.obs_clicked.connect(self._on_obs_settings)
 
         # Coach panel settings + profile switching (from controls bar and coach panel)
         self._controls.add_player_clicked.connect(self._on_add_player)
@@ -231,8 +232,9 @@ class MainWindow(QMainWindow):
         self._viz_tabs.coach_panel.add_player_requested.connect(self._on_add_player)
         self._refresh_profile_ui()
 
-        # Shot history replay
+        # Shot history replay + Nova connect from Launch Monitor tab
         self._viz_tabs.launch_monitor.replay_requested.connect(self._start_playback)
+        self._viz_tabs.launch_monitor.nova_connect_requested.connect(self._on_nova_toggle)
 
         # Recording view signals (forwarded through DashboardContainer)
         self._viz_tabs.start_recording_requested.connect(self._on_start_recording)
@@ -262,6 +264,8 @@ class MainWindow(QMainWindow):
             dlg = FirstLaunchDialog(self)
             dlg.pair_requested.connect(self._on_pair)
             dlg.connect_requested.connect(self._on_connect)
+            dlg.camera_requested.connect(lambda: self._on_camera_toggle(True))
+            dlg.nova_requested.connect(lambda: self._on_nova_toggle(True))
             dlg.exec()
             self._settings["first_launch_done"] = True
             save_settings(self._settings)

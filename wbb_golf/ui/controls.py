@@ -14,6 +14,7 @@ class ControlsWidget(QWidget):
     calibrate_clicked = Signal()
     details_clicked = Signal(bool)
     settings_clicked = Signal()
+    obs_clicked = Signal()
     profile_switched = Signal(str)  # profile_id
     add_player_clicked = Signal()
     coach_settings_clicked = Signal()
@@ -59,6 +60,15 @@ class ControlsWidget(QWidget):
         self._details_btn.setCheckable(True)
         self._details_btn.clicked.connect(self._on_details_toggle)
         layout.addWidget(self._details_btn)
+
+        # OBS Overlay button
+        self._obs_btn = QPushButton("OBS Overlay")
+        self._obs_btn.setCursor(Qt.PointingHandCursor)
+        self._obs_btn.setToolTip(
+            "Stream live metrics to OBS as a browser source"
+        )
+        self._obs_btn.clicked.connect(self.obs_clicked.emit)
+        layout.addWidget(self._obs_btn)
 
         # Separator
         sep = QLabel("|")
