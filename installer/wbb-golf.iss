@@ -6,7 +6,7 @@
   #define MyAppVersion "0.0.0-dev"
 #endif
 #define MyAppPublisher "Shanktuary Swing Lab Contributors"
-#define MyAppExeName "ShanktaurySwingLab.exe"
+#define MyAppExeName "ShanktauryLauncher.exe"
 
 [Setup]
 AppId={{E8A3F2B1-4C5D-4E6F-8A9B-0C1D2E3F4A5B}
@@ -22,6 +22,8 @@ Compression=lzma
 SolidCompression=yes
 PrivilegesRequired=lowest
 SetupIconFile=..\assets\wbb-golf.ico
+CloseApplications=force
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -31,6 +33,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\dist\ShanktaurySwingLab\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\ShanktauryLauncher.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\VERSION"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

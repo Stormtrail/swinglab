@@ -36,8 +36,11 @@ jobs:
           fi
           echo "VERSION=$(cat VERSION)"
 
-      - name: Build with PyInstaller
+      - name: Build app with PyInstaller
         run: pyinstaller wbb_golf.spec
+
+      - name: Build launcher with PyInstaller
+        run: pyinstaller launcher.spec
 
       - name: Determine version
         id: version
