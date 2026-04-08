@@ -113,3 +113,124 @@ class TestBenchmarkComparer:
         speed_comps = [c for c in results if c.metric in ("club_speed", "ball_speed")]
         for comp in speed_comps:
             assert comp.rating in ("above", "elite")
+
+
+class TestBenchmarkValidation:
+    """Tests for pydantic-based benchmark file validation."""
+
+    def test_benchmark_stat_model_constructs_from_kwargs(self):
+        from wbb_golf.coach.benchmarks import BenchmarkStat
+        s = BenchmarkStat(mean=100.0, std=5.0)
+        assert s.mean == 100.0
+        assert s.std == 5.0
+
+    def test_benchmark_stat_std_defaults_to_zero(self):
+        from wbb_golf.coach.benchmarks import BenchmarkStat
+        s = BenchmarkStat(mean=50.0)
+        assert s.std == 0.0
+
+    def test_tour_benchmark_file_validates(self):
+        from wbb_golf.coach.benchmarks import TourBenchmarkFile
+        f = TourBenchmarkFile.model_validate({
+            "source": "test",
+            "gender": "male",
+            "level": "professional",
+            "label": "Test Tour",
+            "clubs": {
+                "driver": {
+                    "club_speed_mph": {"mean": 110.0, "std": 4.0},
+                },
+            },
+            "force_plate": {
+                "peak_force_bw": {"mean": 1.4, "std": 0.1},
+            },
+        })
+        assert f.label == "Test Tour"
+        assert f.clubs["driver"].club_speed_mph.mean == 110.0
+        assert f.force_plate.peak_force_bw.mean == 1.4
+
+    def test_amateur_benchmark_file_validates(self):
+        from wbb_golf.coach.benchmarks import AmateurBenchmarkFile
+        f = AmateurBenchmarkFile.model_validate({
+            "source": "test",
+            "gender": "male",
+            "level": "amateur",
+            "handicap_groups": {
+                "scratch": {
+                    "handicap_range": [0, 0],
+                    "label": "Scratch Male",
+                    "clubs": {
+                        "driver": {
+                            "club_speed_mph": {"mean": 110.0, "std": 5.0},
+                        },
+                    },
+                    "force_plate": {
+                        "peak_force_bw": {"mean": 1.3, "std": 0.15},
+                    },
+                },
+            },
+        })
+        group = f.handicap_groups["scratch"]
+        assert group.label == "Scratch Male"
+        assert group.handicap_range == (0, 0)
+        assert group.clubs["driver"].club_speed_mph.mean == 110.0
+
+    def test_malformed_stat_rejects_file(self, tmp_path, monkeypatch):
+        """A benchmark file with a malformed stat should be skipped with a log."""
+        import json
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+
+        bad_data = {
+            "source": "test",
+            "gender": "male",
+            "level": "professional",
+            "label": "Bad Tour",
+            "clubs": {
+                "driver": {
+                    "club_speed_mph": {"std": 4.0},  # missing "mean"
+                },
+            },
+        }
+        bad_file = tmp_path / "bad_tour.json"
+        bad_file.write_text(json.dumps(bad_data))
+
+        store = BenchmarkStore(data_dir=tmp_path)
+        store.load()
+        # File should be skipped — "Bad Tour" not loaded
+        assert "Bad Tour" not in store.available_tours
+
+    def test_missing_clubs_key_on_tour_file_is_skipped(self, tmp_path):
+        import json
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+
+        bad_data = {
+            "source": "test",
+            "gender": "male",
+            "level": "professional",
+            "label": "No Clubs Tour",
+            # "clubs" key missing
+        }
+        bad_file = tmp_path / "no_clubs.json"
+        bad_file.write_text(json.dumps(bad_data))
+
+        store = BenchmarkStore(data_dir=tmp_path)
+        store.load()
+        assert "No Clubs Tour" not in store.available_tours
+
+    def test_existing_real_pga_file_still_loads(self):
+        """Regression: the shipped pga_tour.json must validate cleanly."""
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+        store = BenchmarkStore()
+        store.load()
+        assert "PGA Tour" in store.available_tours
+        bm = store.get_tour_benchmark("PGA Tour", "driver")
+        assert bm is not None
+        assert bm.club_speed_mph.mean == pytest.approx(114.3)
+
+    def test_existing_real_amateur_file_still_loads(self):
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+        store = BenchmarkStore()
+        store.load()
+        label, bm = store.get_amateur_benchmark("male", 5, "driver")
+        assert bm is not None
+        assert bm.club_speed_mph is not None
