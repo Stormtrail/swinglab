@@ -54,6 +54,12 @@ class AppSettings(BaseModel):
     audio_threshold: float = 0.25
     audio_cooldown: float = 2.0
     auto_replay: bool = False
+    overlay_pose_metrics: list[str] = Field(default_factory=lambda: [
+        "hip_rotation",
+        "shoulder_rotation",
+        "x_factor",
+        "torso_forward_bend",
+    ])
 
     camera_settings: dict[str, CameraSettings] = Field(default_factory=dict)
     spatial_calibrations: dict[str, dict] = Field(default_factory=dict)
