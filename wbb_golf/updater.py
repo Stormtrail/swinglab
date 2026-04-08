@@ -13,11 +13,40 @@ from importlib.metadata import version as pkg_version
 from pathlib import Path
 from urllib.request import urlopen, Request
 from urllib.error import URLError
+from pydantic import BaseModel, ConfigDict, HttpUrl, ValidationError, field_validator
 
 log = logging.getLogger("shanktuary.updater")
 
 MANIFEST_URL = "https://releases.shanktuary.com/latest.json"
 DOWNLOAD_DIR = Path.home() / ".cache" / "shanktuary-updates"
+
+
+class UpdateManifest(BaseModel):
+    """Strict schema for the latest.json manifest on releases.shanktuary.com.
+
+    extra='forbid' — a malformed or tampered manifest should never produce
+    a successful update check.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: str
+    windows_url: HttpUrl | None = None
+    linux_url: HttpUrl | None = None
+    notes: str = ""
+
+    @field_validator("version")
+    @classmethod
+    def _version_is_semver_like(cls, v: str) -> str:
+        """Must look like N.N.N — lenient enough for pre-release suffixes."""
+        parts = v.strip().lstrip("v").split(".")
+        if len(parts) < 2:
+            raise ValueError(f"version {v!r} is not semver-like")
+        # First two parts must be ints; third can have suffixes.
+        for p in parts[:2]:
+            if not p.isdigit():
+                raise ValueError(f"version {v!r} is not semver-like")
+        return v
 
 
 def _ssl_context() -> ssl.SSLContext:
@@ -99,18 +128,29 @@ def check_for_update() -> dict | None:
         ctx = _ssl_context()
         req = Request(MANIFEST_URL, headers={"User-Agent": f"ShanktaurySwingLab/{local}"})
         with urlopen(req, timeout=10, context=ctx) as resp:
-            data = json.loads(resp.read())
+            raw = json.loads(resp.read())
     except (URLError, OSError, json.JSONDecodeError, ValueError) as e:
         log.warning("Update check failed: %s", e)
         return None
 
-    remote_version = data.get("version", "0.0.0")
-    if not _is_newer(remote_version, local):
-        log.info("Up to date (remote=%s)", remote_version)
+    try:
+        manifest = UpdateManifest.model_validate(raw)
+    except ValidationError as e:
+        log.warning("Update manifest validation failed: %s", e)
         return None
 
-    log.info("Update available: %s -> %s", local, remote_version)
-    return data
+    if not _is_newer(manifest.version, local):
+        log.info("Up to date (remote=%s)", manifest.version)
+        return None
+
+    log.info("Update available: %s -> %s", local, manifest.version)
+    # Return a dict for backward compat with download_url_for_platform()
+    return {
+        "version": manifest.version,
+        "windows_url": str(manifest.windows_url) if manifest.windows_url else None,
+        "linux_url": str(manifest.linux_url) if manifest.linux_url else None,
+        "notes": manifest.notes,
+    }
 
 
 def download_url_for_platform(manifest: dict) -> str | None:
