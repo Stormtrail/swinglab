@@ -20,6 +20,10 @@ LEFT_INDEX = 19
 RIGHT_INDEX = 20
 LEFT_HIP = 23
 RIGHT_HIP = 24
+LEFT_KNEE = 25
+RIGHT_KNEE = 26
+LEFT_ANKLE = 27
+RIGHT_ANKLE = 28
 
 
 @dataclass
@@ -51,6 +55,20 @@ class GolfPoseResult:
     left_wrist_angle_deg: float | None = None   # elbow-wrist-index
     right_wrist_angle_deg: float | None = None
 
+    # Lower body joint angles
+    left_knee_flex_deg: float | None = None   # hip-knee-ankle, 180°=straight
+    right_knee_flex_deg: float | None = None
+
+    # Hip hinge: torso vector vs mean thigh vector
+    hip_hinge_deg: float | None = None        # 180°=straight, 90°=folded 90°
+
+    # Arm-torso angles (upper arm vs torso vector, unsigned)
+    left_arm_torso_angle_deg: float | None = None   # 0°=arm beside body
+    right_arm_torso_angle_deg: float | None = None
+
+    # Spine angle relative to world vertical (all 3 axes)
+    spine_angle_vs_vertical_deg: float | None = None  # 0°=upright, unsigned
+
 
 def _three_point_angle(a, b, c) -> float | None:
     """Compute the angle at point *b* formed by points a-b-c (in degrees).
@@ -67,6 +85,21 @@ def _three_point_angle(a, b, c) -> float | None:
         return None
     cos_angle = max(-1.0, min(1.0, dot / (mag_ba * mag_bc)))
     return math.degrees(math.acos(cos_angle))
+
+
+def _angle_between_vectors(v1, v2) -> float | None:
+    """Angle in degrees between two 3-tuples v1 and v2, or None on degeneracy.
+
+    Uses the standard cosine formula with clamping to handle floating-point
+    edge cases near ±1. Returns values in [0°, 180°].
+    """
+    dot = v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]
+    mag1 = math.sqrt(v1[0] ** 2 + v1[1] ** 2 + v1[2] ** 2)
+    mag2 = math.sqrt(v2[0] ** 2 + v2[1] ** 2 + v2[2] ** 2)
+    if mag1 == 0.0 or mag2 == 0.0:
+        return None
+    cos_a = max(-1.0, min(1.0, dot / (mag1 * mag2)))
+    return math.degrees(math.acos(cos_a))
 
 
 class PoseProcessor:
@@ -180,6 +213,58 @@ class PoseProcessor:
         except (IndexError, TypeError):
             pass
 
+        # --- Knee flex (hip-knee-ankle) ---
+        left_knee_flex = None
+        right_knee_flex = None
+        try:
+            left_knee_flex = _three_point_angle(
+                wl[LEFT_HIP], wl[LEFT_KNEE], wl[LEFT_ANKLE])
+            right_knee_flex = _three_point_angle(
+                wl[RIGHT_HIP], wl[RIGHT_KNEE], wl[RIGHT_ANKLE])
+        except (IndexError, TypeError):
+            pass
+
+        # --- Hip hinge (torso vector vs mean thigh vector) ---
+        hip_hinge = None
+        try:
+            mid_knee_x = (wl[LEFT_KNEE].x + wl[RIGHT_KNEE].x) / 2
+            mid_knee_y = (wl[LEFT_KNEE].y + wl[RIGHT_KNEE].y) / 2
+            mid_knee_z = (wl[LEFT_KNEE].z + wl[RIGHT_KNEE].z) / 2
+            torso_vec = (sx, sy, sz)
+            thigh_vec = (
+                mid_knee_x - mid_hip_x,
+                mid_knee_y - mid_hip_y,
+                mid_knee_z - mid_hip_z,
+            )
+            hip_hinge = _angle_between_vectors(torso_vec, thigh_vec)
+        except (IndexError, TypeError):
+            pass
+
+        # --- Arm-torso angles (upper arm vs torso vector) ---
+        left_arm_torso = None
+        right_arm_torso = None
+        try:
+            torso_vec = (sx, sy, sz)
+            l_arm_vec = (
+                wl[LEFT_ELBOW].x - wl[LEFT_SHOULDER].x,
+                wl[LEFT_ELBOW].y - wl[LEFT_SHOULDER].y,
+                wl[LEFT_ELBOW].z - wl[LEFT_SHOULDER].z,
+            )
+            r_arm_vec = (
+                wl[RIGHT_ELBOW].x - wl[RIGHT_SHOULDER].x,
+                wl[RIGHT_ELBOW].y - wl[RIGHT_SHOULDER].y,
+                wl[RIGHT_ELBOW].z - wl[RIGHT_SHOULDER].z,
+            )
+            left_arm_torso = _angle_between_vectors(torso_vec, l_arm_vec)
+            right_arm_torso = _angle_between_vectors(torso_vec, r_arm_vec)
+        except (IndexError, TypeError):
+            pass
+
+        # --- Spine vs world vertical (-Y in MediaPipe world coords) ---
+        spine_vs_vertical = _angle_between_vectors(
+            (sx, sy, sz), (0.0, -1.0, 0.0)
+        )
+
         result = GolfPoseResult(
             hip_rotation_deg=hip_rot,
             shoulder_rotation_deg=shoulder_rot,
@@ -194,6 +279,12 @@ class PoseProcessor:
             right_elbow_angle_deg=right_elbow_angle,
             left_wrist_angle_deg=left_wrist_angle,
             right_wrist_angle_deg=right_wrist_angle,
+            left_knee_flex_deg=left_knee_flex,
+            right_knee_flex_deg=right_knee_flex,
+            hip_hinge_deg=hip_hinge,
+            left_arm_torso_angle_deg=left_arm_torso,
+            right_arm_torso_angle_deg=right_arm_torso,
+            spine_angle_vs_vertical_deg=spine_vs_vertical,
         )
 
         com = self._com.estimate(wl)
@@ -225,6 +316,12 @@ class PoseProcessor:
             "right_elbow_angle_deg": result.right_elbow_angle_deg,
             "left_wrist_angle_deg": result.left_wrist_angle_deg,
             "right_wrist_angle_deg": result.right_wrist_angle_deg,
+            "left_knee_flex_deg": result.left_knee_flex_deg,
+            "right_knee_flex_deg": result.right_knee_flex_deg,
+            "hip_hinge_deg": result.hip_hinge_deg,
+            "left_arm_torso_angle_deg": result.left_arm_torso_angle_deg,
+            "right_arm_torso_angle_deg": result.right_arm_torso_angle_deg,
+            "spine_angle_vs_vertical_deg": result.spine_angle_vs_vertical_deg,
             "com_sway_mm": result.com_sway_mm,
         })
         return GolfPoseResult(
@@ -246,6 +343,12 @@ class PoseProcessor:
             right_elbow_angle_deg=filtered["right_elbow_angle_deg"],
             left_wrist_angle_deg=filtered["left_wrist_angle_deg"],
             right_wrist_angle_deg=filtered["right_wrist_angle_deg"],
+            left_knee_flex_deg=filtered["left_knee_flex_deg"],
+            right_knee_flex_deg=filtered["right_knee_flex_deg"],
+            hip_hinge_deg=filtered["hip_hinge_deg"],
+            left_arm_torso_angle_deg=filtered["left_arm_torso_angle_deg"],
+            right_arm_torso_angle_deg=filtered["right_arm_torso_angle_deg"],
+            spine_angle_vs_vertical_deg=filtered["spine_angle_vs_vertical_deg"],
         )
 
     def reset(self) -> None:
