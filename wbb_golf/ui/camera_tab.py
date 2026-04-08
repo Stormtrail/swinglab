@@ -45,6 +45,38 @@ _CONNECTIONS = [
 ]
 
 
+# Maps METRIC_REGISTRY keys for Camera/Pose metrics to GolfPoseResult attributes.
+# Kept here because this is a UI-layer concern — the pose model has no registry dep.
+# If a new Camera/Pose metric is added to METRIC_REGISTRY, add its attribute name here.
+# test_pose_metric_attr_map_covers_all_camera_pose_registry_keys enforces this.
+_POSE_METRIC_ATTR = {
+    "hip_rotation": "hip_rotation_deg",
+    "shoulder_rotation": "shoulder_rotation_deg",
+    "x_factor": "x_factor_deg",
+    "spine_angle": "spine_angle_deg",
+    "torso_forward_bend": "torso_forward_bend_deg",
+    "torso_side_bend": "torso_side_bend_deg",
+    "pelvis_forward_bend": "pelvis_forward_bend_deg",
+    "pelvis_side_bend": "pelvis_side_bend_deg",
+    "com_sway": "com_sway_mm",
+    "left_elbow": "left_elbow_angle_deg",
+    "right_elbow": "right_elbow_angle_deg",
+    "left_wrist": "left_wrist_angle_deg",
+    "right_wrist": "right_wrist_angle_deg",
+}
+
+
+def _pose_metric_value(result, metric_key: str) -> float | None:
+    """Return the value for a registry key from a GolfPoseResult, or None.
+
+    Handles unknown keys and missing attributes gracefully — both return None.
+    """
+    attr = _POSE_METRIC_ATTR.get(metric_key)
+    if attr is None:
+        return None
+    return getattr(result, attr, None)
+
+
 class CameraTabWidget(QWidget):
     """Displays the camera feed with skeleton overlay, angle text, and drawing tools."""
 
@@ -117,6 +149,27 @@ class CameraTabWidget(QWidget):
 
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
+
+        # Cache the configurable pose overlay metric keys. Read once at
+        # construction to avoid reading settings.json on every paint.
+        # Settings changes take effect on app restart or via
+        # refresh_overlay_config() called externally.
+        from .settings_config import load_settings
+        self._overlay_keys: list[str] = list(
+            load_settings().get("overlay_pose_metrics", [])
+        )
+
+    def refresh_overlay_config(self) -> None:
+        """Re-read the overlay metric key list from settings.
+
+        Call this after the user changes overlay settings so the new
+        list takes effect without restarting the app.
+        """
+        from .settings_config import load_settings
+        self._overlay_keys = list(
+            load_settings().get("overlay_pose_metrics", [])
+        )
+        self.update()
 
     @property
     def camera_id(self) -> str:
@@ -520,27 +573,32 @@ class CameraTabWidget(QWidget):
         painter.drawText(int(px + r + 3), int(py - 2), "CoM")
 
     def _draw_angles(self, painter: QPainter, result) -> None:
-        """Draw semi-transparent angle overlay in top-left corner."""
-        lines = [
-            f"Hip Rot:      {result.hip_rotation_deg:+6.1f}\u00b0",
-            f"Shoulder Rot: {result.shoulder_rotation_deg:+6.1f}\u00b0",
-            f"X-Factor:     {result.x_factor_deg:+6.1f}\u00b0",
-            f"Torso Bend:   {result.torso_forward_bend_deg:+6.1f}\u00b0",
-            f"Torso Side:   {result.torso_side_bend_deg:+6.1f}\u00b0",
-            f"Pelvis Bend:  {result.pelvis_forward_bend_deg:+6.1f}\u00b0",
-            f"Pelvis Side:  {result.pelvis_side_bend_deg:+6.1f}\u00b0",
-        ]
-        if result.com_sway_mm is not None:
-            lines.append(f"CoM Sway:     {result.com_sway_mm:+6.1f} mm")
-        # Arm / wrist angles
-        if getattr(result, "left_elbow_angle_deg", None) is not None:
-            lines.append(f"L Elbow:      {result.left_elbow_angle_deg:6.1f}\u00b0")
-        if getattr(result, "right_elbow_angle_deg", None) is not None:
-            lines.append(f"R Elbow:      {result.right_elbow_angle_deg:6.1f}\u00b0")
-        if getattr(result, "left_wrist_angle_deg", None) is not None:
-            lines.append(f"L Wrist:      {result.left_wrist_angle_deg:6.1f}\u00b0")
-        if getattr(result, "right_wrist_angle_deg", None) is not None:
-            lines.append(f"R Wrist:      {result.right_wrist_angle_deg:6.1f}\u00b0")
+        """Draw a configurable set of pose metrics in the top-left corner.
+
+        The metric keys displayed are controlled by
+        AppSettings.overlay_pose_metrics, cached on the widget at
+        construction and refreshed via refresh_overlay_config().
+        """
+        from .metric_registry import METRIC_REGISTRY
+
+        keys = self._overlay_keys
+        if not keys:
+            return
+
+        lines = []
+        for key in keys:
+            md = METRIC_REGISTRY.get(key)
+            if md is None:
+                continue  # typo / removed / future metric — silently skip
+            value = _pose_metric_value(result, key)
+            if value is None:
+                continue  # not available this frame
+            label = md.label
+            formatted = md.format_fn(value)
+            lines.append(f"{label:<16} {formatted:>10}")
+
+        if not lines:
+            return
 
         font = QFont("Monospace", 10)
         font.setStyleHint(QFont.TypeWriter)
