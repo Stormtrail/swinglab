@@ -112,16 +112,13 @@ def load_settings() -> dict:
 UpdateManifest(BaseModel)
   model_config = ConfigDict(extra="forbid")
 
-  version: str          # validated as semver-like
-  url: HttpUrl
-  sha256: str           # validated: 64 hex chars
-  size: int = Field(gt=0)
-  released_at: datetime | None = None
+  version: str           # validated as semver-like (first two parts must be digits)
+  windows_url: HttpUrl | None = None
+  linux_url: HttpUrl | None = None
   notes: str = ""
 ```
 
 Semver validation via `@field_validator("version")` — regex check, not a full semver parse (we only need to compare with the app's own version string).
-SHA-256 validation via `@field_validator("sha256")` — length and hex-char check.
 
 **Error handling:** The existing `check_for_update()` function catches network errors and returns `None`. Wrap `UpdateManifest.model_validate()` in the same try/except: on `ValidationError`, log a WARNING with the error detail and return `None`. User sees nothing, log captures it, update check silently skips.
 
@@ -197,7 +194,6 @@ AmateurBenchmarkFile(BaseModel)
 - Valid manifest parses.
 - Missing required field → `ValidationError`.
 - Bad URL → `ValidationError`.
-- Bad SHA-256 (wrong length, non-hex) → `ValidationError`.
 - Extra field → `ValidationError` (forbid).
 - `check_for_update()` returns `None` and logs warning on validation failure.
 
