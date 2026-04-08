@@ -44,6 +44,8 @@ TRUNK_CHANNELS = frozenset({
     "pelvis_forward_bend_deg",
     "pelvis_side_bend_deg",
     "com_sway_mm",
+    "hip_hinge_deg",
+    "spine_angle_vs_vertical_deg",
 })
 
 LIMB_CHANNELS = frozenset({
@@ -51,6 +53,10 @@ LIMB_CHANNELS = frozenset({
     "right_elbow_angle_deg",
     "left_wrist_angle_deg",
     "right_wrist_angle_deg",
+    "left_knee_flex_deg",
+    "right_knee_flex_deg",
+    "left_arm_torso_angle_deg",
+    "right_arm_torso_angle_deg",
 })
 
 ALL_CHANNELS = TRUNK_CHANNELS | LIMB_CHANNELS
