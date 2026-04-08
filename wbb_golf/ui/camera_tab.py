@@ -63,6 +63,12 @@ _POSE_METRIC_ATTR = {
     "right_elbow": "right_elbow_angle_deg",
     "left_wrist": "left_wrist_angle_deg",
     "right_wrist": "right_wrist_angle_deg",
+    "left_knee_flex": "left_knee_flex_deg",
+    "right_knee_flex": "right_knee_flex_deg",
+    "hip_hinge": "hip_hinge_deg",
+    "left_arm_torso": "left_arm_torso_angle_deg",
+    "right_arm_torso": "right_arm_torso_angle_deg",
+    "spine_vs_vertical": "spine_angle_vs_vertical_deg",
 }
 
 

@@ -231,6 +231,18 @@ def _build_registry() -> dict[str, MetricDef]:
                   _fmt_suffix(".0f", "\u00b0"), _const_color("#cc66ff")),
         MetricDef("right_wrist", "R Wrist", "Camera/Pose",
                   _fmt_suffix(".0f", "\u00b0"), _const_color("#cc66ff")),
+        MetricDef("left_knee_flex", "L Knee Flex", "Camera/Pose",
+                  _fmt_suffix(".0f", "\u00b0"), _const_color("#cc66ff")),
+        MetricDef("right_knee_flex", "R Knee Flex", "Camera/Pose",
+                  _fmt_suffix(".0f", "\u00b0"), _const_color("#cc66ff")),
+        MetricDef("hip_hinge", "Hip Hinge", "Camera/Pose",
+                  _fmt_suffix(".0f", "\u00b0"), _const_color("#cc66ff")),
+        MetricDef("left_arm_torso", "L Arm/Torso", "Camera/Pose",
+                  _fmt_suffix(".0f", "\u00b0"), _const_color("#cc66ff")),
+        MetricDef("right_arm_torso", "R Arm/Torso", "Camera/Pose",
+                  _fmt_suffix(".0f", "\u00b0"), _const_color("#cc66ff")),
+        MetricDef("spine_vs_vertical", "Spine v. Vertical", "Camera/Pose",
+                  _fmt_suffix(".0f", "\u00b0"), _const_color("#cc66ff")),
     ]
     return {d.key: d for d in defs}
 
