@@ -22,7 +22,7 @@ except Exception:
 # --- Platform-specific configuration ---
 
 binaries = mp_binaries
-hiddenimports = mp_hiddenimports
+hiddenimports = mp_hiddenimports + ["pydantic_core"]
 excludes = []
 icon_path = None
 
