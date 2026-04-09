@@ -56,10 +56,37 @@
         }
       },
       "pose_benchmarks": {
-        "_TODO": "Populate with published per-phase pose benchmarks from biomechanics literature (Kwon, Cheetham, Hellstr\u00f6m, McNally). Each phase object should have metric keys with {mean, std}. Leave as null until validated by real data. Pydantic extra='ignore' drops the _TODO key silently.",
-        "address": null,
-        "top": null,
-        "impact": null
+        "_source_notes": "Populated 2026-04-09. Amateur values are INTERPOLATED from small skill gradient implied by professional literature (Fradkin & Sherman 2008 found X-factor at top does not discriminate skill well, so amateur values are close to tour). Posture metrics (spine_vs_vertical, hip_hinge, knee_flex) have modestly wider std for amateurs. These are DEFAULTS - replace with real data if available. Base tour sources: Cheetham 2004; PMC systematic review 9227529 Meira & Brumitt 2022; golf instruction analyses.",
+        "address": {
+          "spine_vs_vertical": {
+            "mean": 44.0,
+            "std": 6.0
+          },
+          "left_knee_flex": {
+            "mean": 162.0,
+            "std": 12.0
+          },
+          "right_knee_flex": {
+            "mean": 162.0,
+            "std": 12.0
+          },
+          "hip_hinge": {
+            "mean": 138.0,
+            "std": 6.0
+          }
+        },
+        "top": {
+          "x_factor": {
+            "mean": 44.0,
+            "std": 6.0
+          }
+        },
+        "impact": {
+          "spine_vs_vertical": {
+            "mean": 40.0,
+            "std": 7.0
+          }
+        }
       }
     },
     "5_hcp": {
@@ -115,10 +142,37 @@
         }
       },
       "pose_benchmarks": {
-        "_TODO": "Populate with published per-phase pose benchmarks from biomechanics literature (Kwon, Cheetham, Hellstr\u00f6m, McNally). Each phase object should have metric keys with {mean, std}. Leave as null until validated by real data. Pydantic extra='ignore' drops the _TODO key silently.",
-        "address": null,
-        "top": null,
-        "impact": null
+        "_source_notes": "Populated 2026-04-09. Amateur values are INTERPOLATED from small skill gradient implied by professional literature (Fradkin & Sherman 2008 found X-factor at top does not discriminate skill well, so amateur values are close to tour). Posture metrics (spine_vs_vertical, hip_hinge, knee_flex) have modestly wider std for amateurs. These are DEFAULTS - replace with real data if available. Base tour sources: Cheetham 2004; PMC systematic review 9227529 Meira & Brumitt 2022; golf instruction analyses.",
+        "address": {
+          "spine_vs_vertical": {
+            "mean": 43.0,
+            "std": 7.0
+          },
+          "left_knee_flex": {
+            "mean": 161.0,
+            "std": 13.0
+          },
+          "right_knee_flex": {
+            "mean": 161.0,
+            "std": 13.0
+          },
+          "hip_hinge": {
+            "mean": 136.0,
+            "std": 7.0
+          }
+        },
+        "top": {
+          "x_factor": {
+            "mean": 42.0,
+            "std": 7.0
+          }
+        },
+        "impact": {
+          "spine_vs_vertical": {
+            "mean": 38.0,
+            "std": 8.0
+          }
+        }
       }
     },
     "10_hcp": {
@@ -174,10 +228,37 @@
         }
       },
       "pose_benchmarks": {
-        "_TODO": "Populate with published per-phase pose benchmarks from biomechanics literature (Kwon, Cheetham, Hellstr\u00f6m, McNally). Each phase object should have metric keys with {mean, std}. Leave as null until validated by real data. Pydantic extra='ignore' drops the _TODO key silently.",
-        "address": null,
-        "top": null,
-        "impact": null
+        "_source_notes": "Populated 2026-04-09. Amateur values are INTERPOLATED from small skill gradient implied by professional literature (Fradkin & Sherman 2008 found X-factor at top does not discriminate skill well, so amateur values are close to tour). Posture metrics (spine_vs_vertical, hip_hinge, knee_flex) have modestly wider std for amateurs. These are DEFAULTS - replace with real data if available. Base tour sources: Cheetham 2004; PMC systematic review 9227529 Meira & Brumitt 2022; golf instruction analyses.",
+        "address": {
+          "spine_vs_vertical": {
+            "mean": 42.0,
+            "std": 8.0
+          },
+          "left_knee_flex": {
+            "mean": 160.0,
+            "std": 14.0
+          },
+          "right_knee_flex": {
+            "mean": 160.0,
+            "std": 14.0
+          },
+          "hip_hinge": {
+            "mean": 135.0,
+            "std": 8.0
+          }
+        },
+        "top": {
+          "x_factor": {
+            "mean": 40.0,
+            "std": 8.0
+          }
+        },
+        "impact": {
+          "spine_vs_vertical": {
+            "mean": 36.0,
+            "std": 9.0
+          }
+        }
       }
     },
     "15_hcp": {
@@ -233,10 +314,37 @@
         }
       },
       "pose_benchmarks": {
-        "_TODO": "Populate with published per-phase pose benchmarks from biomechanics literature (Kwon, Cheetham, Hellstr\u00f6m, McNally). Each phase object should have metric keys with {mean, std}. Leave as null until validated by real data. Pydantic extra='ignore' drops the _TODO key silently.",
-        "address": null,
-        "top": null,
-        "impact": null
+        "_source_notes": "Populated 2026-04-09. Amateur values are INTERPOLATED from small skill gradient implied by professional literature (Fradkin & Sherman 2008 found X-factor at top does not discriminate skill well, so amateur values are close to tour). Posture metrics (spine_vs_vertical, hip_hinge, knee_flex) have modestly wider std for amateurs. These are DEFAULTS - replace with real data if available. Base tour sources: Cheetham 2004; PMC systematic review 9227529 Meira & Brumitt 2022; golf instruction analyses.",
+        "address": {
+          "spine_vs_vertical": {
+            "mean": 41.0,
+            "std": 9.0
+          },
+          "left_knee_flex": {
+            "mean": 159.0,
+            "std": 15.0
+          },
+          "right_knee_flex": {
+            "mean": 159.0,
+            "std": 15.0
+          },
+          "hip_hinge": {
+            "mean": 133.0,
+            "std": 9.0
+          }
+        },
+        "top": {
+          "x_factor": {
+            "mean": 38.0,
+            "std": 9.0
+          }
+        },
+        "impact": {
+          "spine_vs_vertical": {
+            "mean": 34.0,
+            "std": 10.0
+          }
+        }
       }
     },
     "20_hcp": {
@@ -292,10 +400,37 @@
         }
       },
       "pose_benchmarks": {
-        "_TODO": "Populate with published per-phase pose benchmarks from biomechanics literature (Kwon, Cheetham, Hellstr\u00f6m, McNally). Each phase object should have metric keys with {mean, std}. Leave as null until validated by real data. Pydantic extra='ignore' drops the _TODO key silently.",
-        "address": null,
-        "top": null,
-        "impact": null
+        "_source_notes": "Populated 2026-04-09. Amateur values are INTERPOLATED from small skill gradient implied by professional literature (Fradkin & Sherman 2008 found X-factor at top does not discriminate skill well, so amateur values are close to tour). Posture metrics (spine_vs_vertical, hip_hinge, knee_flex) have modestly wider std for amateurs. These are DEFAULTS - replace with real data if available. Base tour sources: Cheetham 2004; PMC systematic review 9227529 Meira & Brumitt 2022; golf instruction analyses.",
+        "address": {
+          "spine_vs_vertical": {
+            "mean": 40.0,
+            "std": 10.0
+          },
+          "left_knee_flex": {
+            "mean": 158.0,
+            "std": 16.0
+          },
+          "right_knee_flex": {
+            "mean": 158.0,
+            "std": 16.0
+          },
+          "hip_hinge": {
+            "mean": 130.0,
+            "std": 10.0
+          }
+        },
+        "top": {
+          "x_factor": {
+            "mean": 35.0,
+            "std": 10.0
+          }
+        },
+        "impact": {
+          "spine_vs_vertical": {
+            "mean": 32.0,
+            "std": 11.0
+          }
+        }
       }
     }
   }

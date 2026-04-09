@@ -298,12 +298,12 @@ class TestPoseBenchmarks:
         })
         assert g.pose_benchmarks.address.hip_hinge.mean == 38.0
 
-    def test_get_pose_benchmark_empty_store_returns_none(self):
+    def test_get_pose_benchmark_unpopulated_metric_returns_none(self):
+        """left_arm_torso is intentionally not populated (no reliable literature)."""
         from wbb_golf.coach.benchmarks import BenchmarkStore
         store = BenchmarkStore()
         store.load()
-        label, stat = store.get_pose_benchmark("male", 10, "top", "x_factor")
-        # Our shipped JSON has all-null pose sections, so this must be ("", None)
+        label, stat = store.get_pose_benchmark("male", 10, "top", "left_arm_torso")
         assert label == ""
         assert stat is None
 
@@ -416,3 +416,58 @@ class TestPoseBenchmarks:
         metrics = {c.metric for c in results}
         assert "x_factor_at_top" in metrics
         assert "hip_hinge_at_top" not in metrics
+
+    def test_pga_pose_benchmark_populated_with_real_data(self):
+        """After Bead 3.5, PGA tour pose_benchmarks has real values."""
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+        store = BenchmarkStore()
+        store.load()
+        label, stat = store.get_pose_benchmark("male", None, "top", "x_factor")
+        assert label == "PGA Tour"
+        assert stat is not None
+        assert 40.0 <= stat.mean <= 50.0  # sanity: PGA X-factor at top is ~45°
+        assert stat.std > 0
+
+    def test_amateur_pose_benchmark_has_skill_gradient(self):
+        """Higher handicaps should have lower or equal X-factor values."""
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+        store = BenchmarkStore()
+        store.load()
+        _, scratch_stat = store.get_pose_benchmark("male", 0, "top", "x_factor")
+        _, high_hcp_stat = store.get_pose_benchmark("male", 20, "top", "x_factor")
+        assert scratch_stat is not None
+        assert high_hcp_stat is not None
+        # Scratch should have >= X-factor compared to 20 HCP
+        assert scratch_stat.mean >= high_hcp_stat.mean
+        # Std should widen for higher handicaps
+        assert high_hcp_stat.std >= scratch_stat.std
+
+    def test_compare_pose_produces_results_with_real_benchmark_data(self):
+        """Integration: real shipped benchmarks + fake snapshot → comparisons list."""
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+        from wbb_golf.coach.comparison import BenchmarkComparer
+        from wbb_golf.coach.data_types import SwingSnapshot, PoseAngleSnapshot
+
+        store = BenchmarkStore()
+        comparer = BenchmarkComparer(store)
+
+        snapshot = SwingSnapshot()
+        snapshot.pose_at_top = PoseAngleSnapshot(x_factor_deg=48.0)
+        snapshot.pose_at_address = PoseAngleSnapshot(
+            spine_angle_vs_vertical_deg=46.0,
+            hip_hinge_deg=141.0,
+            left_knee_flex_deg=163.0,
+            right_knee_flex_deg=164.0,
+        )
+        snapshot.pose_at_impact = PoseAngleSnapshot(spine_angle_vs_vertical_deg=43.0)
+
+        results = comparer._compare_pose(snapshot, "male", None)
+        # Expect at least 5 comparisons: x_factor@top, spine@address,
+        # hip_hinge@address, l_knee@address, r_knee@address, spine@impact
+        assert len(results) >= 5
+        metrics = {c.metric for c in results}
+        assert "x_factor_at_top" in metrics
+        assert "spine_vs_vertical_at_address" in metrics
+        assert "hip_hinge_at_address" in metrics
+        assert "left_knee_flex_at_address" in metrics
+        assert "spine_vs_vertical_at_impact" in metrics
