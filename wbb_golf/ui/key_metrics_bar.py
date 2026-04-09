@@ -187,9 +187,33 @@ class KeyMetricsBar(QWidget):
 
     def _open_configure_dialog(self) -> None:
         from .configure_tiles_dialog import ConfigureTilesDialog
+        from .settings_config import load_settings, save_settings
 
-        dlg = ConfigureTilesDialog(self._tile_keys, parent=self)
+        settings = load_settings()
+        current_overlay = list(settings.get("overlay_pose_metrics", []))
+
+        dlg = ConfigureTilesDialog(
+            self._tile_keys,
+            current_overlay_keys=current_overlay,
+            parent=self,
+        )
         if dlg.exec() == ConfigureTilesDialog.Accepted:
-            new_keys = dlg.selected_keys()
-            self.rebuild(new_keys)
-            save_tile_config(new_keys)
+            # Save tile keys (existing behavior)
+            new_tile_keys = dlg.selected_keys()
+            self.rebuild(new_tile_keys)
+            save_tile_config(new_tile_keys)
+
+            # Save overlay keys to AppSettings
+            new_overlay_keys = dlg.selected_overlay_keys()
+            fresh = load_settings()
+            fresh["overlay_pose_metrics"] = new_overlay_keys
+            save_settings(fresh)
+
+            # Live-refresh any camera tabs that have refresh_overlay_config()
+            from PySide6.QtWidgets import QApplication
+            for widget in QApplication.allWidgets():
+                if hasattr(widget, "refresh_overlay_config"):
+                    try:
+                        widget.refresh_overlay_config()
+                    except Exception:
+                        pass  # Don't let one broken widget stop the others
