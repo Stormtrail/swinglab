@@ -234,3 +234,185 @@ class TestBenchmarkValidation:
         label, bm = store.get_amateur_benchmark("male", 5, "driver")
         assert bm is not None
         assert bm.club_speed_mph is not None
+
+
+class TestPoseBenchmarks:
+    """Tests for Bead 3 pose benchmark schema, storage, lookup, and comparison."""
+
+    def test_pose_phase_benchmark_model_validates(self):
+        from wbb_golf.coach.benchmarks import PosePhaseBenchmark
+        pb = PosePhaseBenchmark.model_validate({
+            "x_factor": {"mean": 51.0, "std": 8.0},
+            "hip_hinge": {"mean": 40.0, "std": 5.0},
+        })
+        assert pb.x_factor.mean == 51.0
+        assert pb.x_factor.std == 8.0
+        assert pb.hip_hinge.mean == 40.0
+        assert pb.left_knee_flex is None  # unset
+
+    def test_pose_benchmarks_model_validates(self):
+        from wbb_golf.coach.benchmarks import PoseBenchmarks
+        pb = PoseBenchmarks.model_validate({
+            "address": {"hip_hinge": {"mean": 40.0, "std": 5.0}},
+            "top": {"x_factor": {"mean": 51.0, "std": 8.0}},
+            "impact": None,
+        })
+        assert pb.address.hip_hinge.mean == 40.0
+        assert pb.top.x_factor.mean == 51.0
+        assert pb.impact is None
+
+    def test_todo_key_ignored(self):
+        """The _TODO pseudo-comment in the JSON must be silently dropped."""
+        from wbb_golf.coach.benchmarks import PoseBenchmarks
+        pb = PoseBenchmarks.model_validate({
+            "_TODO": "populate from literature",
+            "address": None,
+            "top": None,
+            "impact": None,
+        })
+        assert pb.address is None
+
+    def test_tour_benchmark_file_accepts_pose_benchmarks(self):
+        from wbb_golf.coach.benchmarks import TourBenchmarkFile
+        tbf = TourBenchmarkFile.model_validate({
+            "gender": "male",
+            "level": "professional",
+            "label": "Test Tour",
+            "clubs": {"driver": {"club_speed_mph": {"mean": 110.0}}},
+            "pose_benchmarks": {
+                "top": {"x_factor": {"mean": 51.0, "std": 8.0}},
+            },
+        })
+        assert tbf.pose_benchmarks is not None
+        assert tbf.pose_benchmarks.top.x_factor.mean == 51.0
+
+    def test_handicap_group_accepts_pose_benchmarks(self):
+        from wbb_golf.coach.benchmarks import HandicapGroup
+        g = HandicapGroup.model_validate({
+            "label": "5 HCP Male",
+            "handicap_range": [1, 7],
+            "clubs": {},
+            "pose_benchmarks": {
+                "address": {"hip_hinge": {"mean": 38.0, "std": 5.0}},
+            },
+        })
+        assert g.pose_benchmarks.address.hip_hinge.mean == 38.0
+
+    def test_get_pose_benchmark_empty_store_returns_none(self):
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+        store = BenchmarkStore()
+        store.load()
+        label, stat = store.get_pose_benchmark("male", 10, "top", "x_factor")
+        # Our shipped JSON has all-null pose sections, so this must be ("", None)
+        assert label == ""
+        assert stat is None
+
+    def test_get_pose_benchmark_with_populated_data(self, tmp_path):
+        """Populate a fake benchmark JSON and verify the lookup finds it."""
+        import json
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+
+        populated = {
+            "source": "test",
+            "gender": "male",
+            "level": "professional",
+            "label": "PGA Tour",
+            "clubs": {"driver": {"club_speed_mph": {"mean": 110.0}}},
+            "pose_benchmarks": {
+                "top": {
+                    "x_factor": {"mean": 51.0, "std": 8.0},
+                    "hip_hinge": {"mean": 38.0, "std": 4.0},
+                },
+            },
+        }
+        (tmp_path / "test_tour.json").write_text(json.dumps(populated))
+
+        store = BenchmarkStore(data_dir=tmp_path)
+        store.load()
+
+        label, stat = store.get_pose_benchmark("male", None, "top", "x_factor")
+        assert label == "PGA Tour"
+        assert stat is not None
+        assert stat.mean == 51.0
+
+    def test_compare_pose_returns_empty_when_no_snapshots(self):
+        """BenchmarkComparer._compare_pose returns [] when snapshot has no pose data."""
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+        from wbb_golf.coach.comparison import BenchmarkComparer
+        from wbb_golf.coach.data_types import SwingSnapshot
+
+        store = BenchmarkStore()
+        comparer = BenchmarkComparer(store)
+        snapshot = SwingSnapshot()
+        result = comparer._compare_pose(snapshot, "male", 10)
+        assert result == []
+
+    def test_compare_pose_returns_comparisons_with_populated_data(self, tmp_path):
+        """Full integration: populated JSON + snapshot → comparisons produced."""
+        import json
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+        from wbb_golf.coach.comparison import BenchmarkComparer
+        from wbb_golf.coach.data_types import SwingSnapshot, PoseAngleSnapshot
+
+        populated = {
+            "source": "test",
+            "gender": "male",
+            "level": "professional",
+            "label": "PGA Tour",
+            "clubs": {"driver": {"club_speed_mph": {"mean": 110.0}}},
+            "pose_benchmarks": {
+                "top": {
+                    "x_factor": {"mean": 51.0, "std": 8.0},
+                },
+                "address": {
+                    "hip_hinge": {"mean": 40.0, "std": 5.0},
+                },
+            },
+        }
+        (tmp_path / "test_tour.json").write_text(json.dumps(populated))
+
+        store = BenchmarkStore(data_dir=tmp_path)
+        comparer = BenchmarkComparer(store)
+
+        snapshot = SwingSnapshot()
+        snapshot.pose_at_top = PoseAngleSnapshot(x_factor_deg=55.0)
+        snapshot.pose_at_address = PoseAngleSnapshot(hip_hinge_deg=42.0)
+
+        results = comparer._compare_pose(snapshot, "male", None)
+        assert len(results) == 2
+        metrics = {c.metric for c in results}
+        assert "x_factor_at_top" in metrics
+        assert "hip_hinge_at_address" in metrics
+
+    def test_compare_pose_skips_missing_values(self, tmp_path):
+        """Snapshot with no value for a given metric is skipped."""
+        import json
+        from wbb_golf.coach.benchmarks import BenchmarkStore
+        from wbb_golf.coach.comparison import BenchmarkComparer
+        from wbb_golf.coach.data_types import SwingSnapshot, PoseAngleSnapshot
+
+        populated = {
+            "source": "test",
+            "gender": "male",
+            "level": "professional",
+            "label": "PGA Tour",
+            "clubs": {"driver": {"club_speed_mph": {"mean": 110.0}}},
+            "pose_benchmarks": {
+                "top": {
+                    "x_factor": {"mean": 51.0, "std": 8.0},
+                    "hip_hinge": {"mean": 38.0, "std": 4.0},
+                },
+            },
+        }
+        (tmp_path / "test_tour.json").write_text(json.dumps(populated))
+        store = BenchmarkStore(data_dir=tmp_path)
+        comparer = BenchmarkComparer(store)
+
+        snapshot = SwingSnapshot()
+        snapshot.pose_at_top = PoseAngleSnapshot(x_factor_deg=55.0)
+        # hip_hinge_deg not set → should be skipped
+
+        results = comparer._compare_pose(snapshot, "male", None)
+        metrics = {c.metric for c in results}
+        assert "x_factor_at_top" in metrics
+        assert "hip_hinge_at_top" not in metrics

@@ -43,11 +43,59 @@ def _compare_stat(metric: str, label: str, value: float | None,
     )
 
 
+# Pose metrics to include in per-phase benchmark comparisons.
+# Format: (registry_key, PoseAngleSnapshot attribute, display label prefix)
+# Only the metrics most useful for coaching are listed — not all 19.
+_POSE_METRIC_COMPARE_LIST = [
+    ("x_factor", "x_factor_deg", "X-Factor"),
+    ("hip_hinge", "hip_hinge_deg", "Hip Hinge"),
+    ("spine_vs_vertical", "spine_angle_vs_vertical_deg", "Spine Angle"),
+    ("left_knee_flex", "left_knee_flex_deg", "L Knee Flex"),
+    ("right_knee_flex", "right_knee_flex_deg", "R Knee Flex"),
+    ("left_arm_torso", "left_arm_torso_angle_deg", "L Arm/Torso"),
+    ("right_arm_torso", "right_arm_torso_angle_deg", "R Arm/Torso"),
+]
+
+
 class BenchmarkComparer:
     """Compares a SwingSnapshot against benchmark data."""
 
     def __init__(self, store: BenchmarkStore) -> None:
         self._store = store
+
+    def _compare_pose(self, snapshot: SwingSnapshot,
+                      gender: str, handicap: int) -> list[BenchmarkComparison]:
+        """Generate per-phase pose benchmark comparisons.
+
+        For each (phase, metric) pair where both the snapshot value AND
+        a benchmark are available, produce a BenchmarkComparison.
+        Returns an empty list if no pose snapshots or no benchmarks.
+        """
+        results: list[BenchmarkComparison] = []
+
+        phase_snapshots = [
+            ("address", snapshot.pose_at_address),
+            ("top", snapshot.pose_at_top),
+            ("impact", snapshot.pose_at_impact),
+        ]
+
+        for phase_name, pose_snap in phase_snapshots:
+            if pose_snap is None:
+                continue
+            for metric_key, attr_name, label_prefix in _POSE_METRIC_COMPARE_LIST:
+                value = getattr(pose_snap, attr_name, None)
+                if value is None:
+                    continue
+                group, stat = self._store.get_pose_benchmark(
+                    gender, handicap, phase_name, metric_key)
+                if stat is None:
+                    continue
+                full_label = f"{label_prefix} @ {phase_name.title()}"
+                full_metric = f"{metric_key}_at_{phase_name}"
+                comp = _compare_stat(full_metric, full_label, value, stat, group)
+                if comp is not None:
+                    results.append(comp)
+        return results
 
     def compare(self, snapshot: SwingSnapshot,
                 gender: str = "male",
@@ -94,5 +142,8 @@ class BenchmarkComparer:
                 comp = _compare_stat(metric, label, value, stat, fp_label)
                 if comp is not None:
                     results.append(comp)
+
+        # Pose comparisons (Bead 3)
+        results.extend(self._compare_pose(snapshot, gender, handicap))
 
         return results
