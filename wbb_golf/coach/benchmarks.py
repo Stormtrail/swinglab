@@ -67,6 +67,47 @@ class HandicapGroup(BaseModel):
     handicap_range: tuple[int, int]
     clubs: dict[str, ClubBenchmark] = Field(default_factory=dict)
     force_plate: ForcePlateBenchmark | None = None
+    pose_benchmarks: PoseBenchmarks | None = None
+
+
+class PosePhaseBenchmark(BaseModel):
+    """Per-metric pose benchmarks for one swing phase.
+
+    All 19 metrics optional — populate only what literature supports.
+    Metric keys match the Camera/Pose section of METRIC_REGISTRY.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    hip_rotation: BenchmarkStat | None = None
+    shoulder_rotation: BenchmarkStat | None = None
+    x_factor: BenchmarkStat | None = None
+    spine_angle: BenchmarkStat | None = None
+    spine_vs_vertical: BenchmarkStat | None = None
+    torso_forward_bend: BenchmarkStat | None = None
+    torso_side_bend: BenchmarkStat | None = None
+    pelvis_forward_bend: BenchmarkStat | None = None
+    pelvis_side_bend: BenchmarkStat | None = None
+    left_knee_flex: BenchmarkStat | None = None
+    right_knee_flex: BenchmarkStat | None = None
+    hip_hinge: BenchmarkStat | None = None
+    left_arm_torso: BenchmarkStat | None = None
+    right_arm_torso: BenchmarkStat | None = None
+    left_elbow: BenchmarkStat | None = None
+    right_elbow: BenchmarkStat | None = None
+    left_wrist: BenchmarkStat | None = None
+    right_wrist: BenchmarkStat | None = None
+    com_sway: BenchmarkStat | None = None
+
+
+class PoseBenchmarks(BaseModel):
+    """Pose benchmarks keyed by swing phase (address / top / impact)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    address: PosePhaseBenchmark | None = None
+    top: PosePhaseBenchmark | None = None
+    impact: PosePhaseBenchmark | None = None
 
 
 class TourBenchmarkFile(BaseModel):
@@ -79,6 +120,7 @@ class TourBenchmarkFile(BaseModel):
     label: str
     clubs: dict[str, ClubBenchmark]
     force_plate: ForcePlateBenchmark | None = None
+    pose_benchmarks: PoseBenchmarks | None = None
 
 
 class AmateurBenchmarkFile(BaseModel):
@@ -102,6 +144,9 @@ class BenchmarkStore:
         self._amateur_groups: dict[str, list[dict[str, Any]]] = {}
         self._tour_fp: dict[str, ForcePlateBenchmark] = {}
         self._amateur_fp: dict[str, dict[str, ForcePlateBenchmark]] = {}
+        # Pose benchmarks (Bead 3)
+        self._tour_pose: dict[str, PoseBenchmarks] = {}  # label -> PoseBenchmarks
+        self._amateur_pose: dict[str, dict[str, PoseBenchmarks]] = {}  # gender -> group -> PoseBenchmarks
         self._loaded = False
 
     def load(self) -> None:
@@ -132,6 +177,8 @@ class BenchmarkStore:
                 self._tour_labels[tour_file.label] = tour_file.gender
                 if tour_file.force_plate is not None:
                     self._tour_fp[tour_file.label] = tour_file.force_plate
+                if tour_file.pose_benchmarks is not None:
+                    self._tour_pose[tour_file.label] = tour_file.pose_benchmarks
             elif level == "amateur":
                 am_file = AmateurBenchmarkFile.model_validate(raw)
                 gender = am_file.gender
@@ -139,6 +186,7 @@ class BenchmarkStore:
                     self._amateur[gender] = {}
                     self._amateur_groups[gender] = []
                     self._amateur_fp[gender] = {}
+                    self._amateur_pose[gender] = {}
                 for _key, group in am_file.handicap_groups.items():
                     self._amateur[gender][group.label] = dict(group.clubs)
                     self._amateur_groups[gender].append({
@@ -147,6 +195,8 @@ class BenchmarkStore:
                     })
                     if group.force_plate is not None:
                         self._amateur_fp[gender][group.label] = group.force_plate
+                    if group.pose_benchmarks is not None:
+                        self._amateur_pose[gender][group.label] = group.pose_benchmarks
             else:
                 log.warning("benchmark %s: unknown level %r, skipping", filename, level)
         except ValidationError as e:
@@ -234,6 +284,59 @@ class BenchmarkStore:
         tour = "LPGA Tour" if gender == "female" else "PGA Tour"
         fp = self._tour_fp.get(tour)
         return tour, fp
+
+    def get_pose_benchmark(self, gender: str, handicap: int | None,
+                           phase: str, metric: str) -> tuple[str, "BenchmarkStat | None"]:
+        """Get a pose benchmark stat for (phase, metric) with amateur→tour fallback.
+
+        Args:
+            gender: "male" or "female"
+            handicap: player handicap; if None, skip amateur lookup
+            phase: "address", "top", or "impact"
+            metric: registry key like "x_factor", "hip_hinge", "left_knee_flex"
+
+        Returns:
+            (group_label, BenchmarkStat) or ("", None) if not found.
+        """
+        self.load()
+
+        def _extract(pb: "PoseBenchmarks | None") -> "BenchmarkStat | None":
+            if pb is None:
+                return None
+            phase_bm = getattr(pb, phase, None)
+            if phase_bm is None:
+                return None
+            return getattr(phase_bm, metric, None)
+
+        # Try amateur first if handicap given
+        if handicap is not None:
+            groups = self._amateur_groups.get(gender, [])
+            best_label = ""
+            best_dist = 999
+            for group_info in groups:
+                lo, hi = group_info["range"]
+                mid = (lo + hi) / 2
+                if lo <= handicap <= hi:
+                    best_label = group_info["label"]
+                    break
+                dist = abs(handicap - mid)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_label = group_info["label"]
+            if best_label:
+                pb = self._amateur_pose.get(gender, {}).get(best_label)
+                stat = _extract(pb)
+                if stat is not None:
+                    return best_label, stat
+
+        # Fall back to tour
+        tour = "LPGA Tour" if gender == "female" else "PGA Tour"
+        pb = self._tour_pose.get(tour)
+        stat = _extract(pb)
+        if stat is not None:
+            return tour, stat
+
+        return "", None
 
     @property
     def available_tours(self) -> list[str]:
