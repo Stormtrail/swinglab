@@ -13,6 +13,67 @@ from ..processing.torque import TorqueSample
 
 
 @dataclass
+class PoseAngleSnapshot:
+    """Pose angles captured at a specific swing phase.
+
+    Populated at phase transitions (ADDRESS entry, TRANSITION entry,
+    IMPACT entry) by SwingCoachCollector.feed_pose(). See
+    docs/superpowers/specs/2026-04-09-pose-phase-snapshots-design.md
+    """
+
+    hip_rotation_deg: float | None = None
+    shoulder_rotation_deg: float | None = None
+    x_factor_deg: float | None = None
+    spine_angle_deg: float | None = None  # legacy
+    spine_angle_vs_vertical_deg: float | None = None
+    torso_forward_bend_deg: float | None = None
+    torso_side_bend_deg: float | None = None
+    pelvis_forward_bend_deg: float | None = None
+    pelvis_side_bend_deg: float | None = None
+    left_knee_flex_deg: float | None = None
+    right_knee_flex_deg: float | None = None
+    hip_hinge_deg: float | None = None
+    left_arm_torso_angle_deg: float | None = None
+    right_arm_torso_angle_deg: float | None = None
+    left_elbow_angle_deg: float | None = None
+    right_elbow_angle_deg: float | None = None
+    left_wrist_angle_deg: float | None = None
+    right_wrist_angle_deg: float | None = None
+    com_sway_mm: float | None = None
+
+    @classmethod
+    def from_result(cls, result) -> "PoseAngleSnapshot":
+        """Build a PoseAngleSnapshot from a GolfPoseResult instance.
+
+        Uses getattr with None default so this is robust against the
+        result object being None or missing specific fields.
+        """
+        if result is None:
+            return cls()
+        return cls(
+            hip_rotation_deg=getattr(result, "hip_rotation_deg", None),
+            shoulder_rotation_deg=getattr(result, "shoulder_rotation_deg", None),
+            x_factor_deg=getattr(result, "x_factor_deg", None),
+            spine_angle_deg=getattr(result, "spine_angle_deg", None),
+            spine_angle_vs_vertical_deg=getattr(result, "spine_angle_vs_vertical_deg", None),
+            torso_forward_bend_deg=getattr(result, "torso_forward_bend_deg", None),
+            torso_side_bend_deg=getattr(result, "torso_side_bend_deg", None),
+            pelvis_forward_bend_deg=getattr(result, "pelvis_forward_bend_deg", None),
+            pelvis_side_bend_deg=getattr(result, "pelvis_side_bend_deg", None),
+            left_knee_flex_deg=getattr(result, "left_knee_flex_deg", None),
+            right_knee_flex_deg=getattr(result, "right_knee_flex_deg", None),
+            hip_hinge_deg=getattr(result, "hip_hinge_deg", None),
+            left_arm_torso_angle_deg=getattr(result, "left_arm_torso_angle_deg", None),
+            right_arm_torso_angle_deg=getattr(result, "right_arm_torso_angle_deg", None),
+            left_elbow_angle_deg=getattr(result, "left_elbow_angle_deg", None),
+            right_elbow_angle_deg=getattr(result, "right_elbow_angle_deg", None),
+            left_wrist_angle_deg=getattr(result, "left_wrist_angle_deg", None),
+            right_wrist_angle_deg=getattr(result, "right_wrist_angle_deg", None),
+            com_sway_mm=getattr(result, "com_sway_mm", None),
+        )
+
+
+@dataclass
 class SwingSnapshot:
     """All sensor data captured during one complete swing."""
 
@@ -57,6 +118,11 @@ class SwingSnapshot:
     spine_angle_at_impact: float | None = None
     peak_x_factor: float | None = None
     com_sway_mm_peak: float | None = None
+
+    # Per-phase pose snapshots (Bead 2)
+    pose_at_address: PoseAngleSnapshot | None = None
+    pose_at_top: PoseAngleSnapshot | None = None
+    pose_at_impact: PoseAngleSnapshot | None = None
 
     # Meta
     club: str | None = None

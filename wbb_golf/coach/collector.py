@@ -12,7 +12,7 @@ from ..processing.swing import SwingPhase
 from ..processing.velocity import CoPVelocity
 from ..processing.compression import CompressionResult
 from ..processing.torque import TorqueSample
-from .data_types import SwingSnapshot
+from .data_types import SwingSnapshot, PoseAngleSnapshot
 
 
 class SwingCoachCollector(QObject):
@@ -39,6 +39,11 @@ class SwingCoachCollector(QObject):
         self._spine_at_impact: float | None = None
         self._peak_x_factor: float | None = None
         self._com_sway_peak: float | None = None
+
+        # Per-phase pose snapshots (Bead 2)
+        self._pose_at_address = None  # type: PoseAngleSnapshot | None
+        self._pose_at_top = None      # type: PoseAngleSnapshot | None
+        self._pose_at_impact = None   # type: PoseAngleSnapshot | None
 
         # Peak tracking
         self._peak_pct_right: float = 0.0
@@ -96,13 +101,42 @@ class SwingCoachCollector(QObject):
         self._peak_force_bw = max(self._peak_force_bw, sample.force_bw)
 
     def feed_pose(self, phase: SwingPhase,
+                  result: "object | None" = None,
                   spine_angle: float | None = None,
                   x_factor: float | None = None,
                   com_sway_mm: float | None = None) -> None:
-        """Feed pose data. Called when a new pose frame is processed."""
+        """Feed pose data. Called when a new pose frame is processed.
+
+        If *result* (a GolfPoseResult) is provided, the scalar kwargs
+        are extracted from it and a PoseAngleSnapshot is captured on
+        the FIRST frame of ADDRESS / TRANSITION / IMPACT phases.
+
+        Legacy scalar-kwarg call pattern still works for any caller
+        that doesn't have a full result object.
+        """
         if not self._collecting:
             return
 
+        # Extract scalar values from result if provided
+        if result is not None:
+            if spine_angle is None:
+                spine_angle = getattr(result, "spine_angle_deg", None)
+            if x_factor is None:
+                x_factor = getattr(result, "x_factor_deg", None)
+            if com_sway_mm is None:
+                com_sway_mm = getattr(result, "com_sway_mm", None)
+
+            # Capture per-phase pose snapshot on the FIRST frame of each phase.
+            # Use the collector's phase-tracking: if the field is still None,
+            # this is the first frame in that phase since collection started.
+            if phase == SwingPhase.ADDRESS and self._pose_at_address is None:
+                self._pose_at_address = PoseAngleSnapshot.from_result(result)
+            elif phase == SwingPhase.TRANSITION and self._pose_at_top is None:
+                self._pose_at_top = PoseAngleSnapshot.from_result(result)
+            elif phase == SwingPhase.IMPACT and self._pose_at_impact is None:
+                self._pose_at_impact = PoseAngleSnapshot.from_result(result)
+
+        # Legacy scalar tracking (kept for backward compatibility)
         if spine_angle is not None:
             if phase == SwingPhase.ADDRESS:
                 self._spine_at_address = spine_angle
@@ -135,6 +169,9 @@ class SwingCoachCollector(QObject):
         self._spine_at_impact = None
         self._peak_x_factor = None
         self._com_sway_peak = None
+        self._pose_at_address = None
+        self._pose_at_top = None
+        self._pose_at_impact = None
         self._peak_pct_right = 0.0
         self._pct_left_at_impact = None
         self._peak_force_bw = 0.0
@@ -186,6 +223,10 @@ class SwingCoachCollector(QObject):
             spine_angle_at_impact=self._spine_at_impact,
             peak_x_factor=self._peak_x_factor,
             com_sway_mm_peak=self._com_sway_peak,
+            # Per-phase pose snapshots (Bead 2)
+            pose_at_address=self._pose_at_address,
+            pose_at_top=self._pose_at_top,
+            pose_at_impact=self._pose_at_impact,
             # Meta
             club=self.active_club,
             timestamp=self._swing_start,
