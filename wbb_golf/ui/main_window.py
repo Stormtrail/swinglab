@@ -1175,12 +1175,10 @@ class MainWindow(QMainWindow):
                 self._last_pose_values["_landmarks"] = [
                     [lm.x, lm.y, lm.visibility] for lm in landmarks
                 ]
-            # Feed pose data to Swing Coach
+            # Feed pose data to Swing Coach (captures per-phase snapshots)
             self._coach_collector.feed_pose(
                 self._swing_detector.phase,
-                spine_angle=result.spine_angle_deg,
-                x_factor=result.x_factor_deg,
-                com_sway_mm=result.com_sway_mm,
+                result=result,
             )
 
     def _on_camera_error_multi(self, camera_id: str, msg: str) -> None:
