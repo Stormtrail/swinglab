@@ -4,83 +4,239 @@
   "level": "amateur",
   "handicap_groups": {
     "scratch": {
-      "handicap_range": [0, 0],
+      "handicap_range": [
+        0,
+        0
+      ],
       "label": "Scratch Female",
       "force_plate": {
-        "peak_pct_right_backswing": {"mean": 57.0, "std": 5.0},
-        "pct_left_at_impact": {"mean": 73.0, "std": 7.0},
-        "peak_force_bw": {"mean": 1.20, "std": 0.12},
-        "transition_duration_s": {"mean": 0.22, "std": 0.06}
+        "peak_pct_right_backswing": {
+          "mean": 57.0,
+          "std": 5.0
+        },
+        "pct_left_at_impact": {
+          "mean": 73.0,
+          "std": 7.0
+        },
+        "peak_force_bw": {
+          "mean": 1.2,
+          "std": 0.12
+        },
+        "transition_duration_s": {
+          "mean": 0.22,
+          "std": 0.06
+        }
       },
       "clubs": {
         "driver": {
-          "club_speed_mph": {"mean": 90.0, "std": 4.0},
-          "ball_speed_mph": {"mean": 131.0, "std": 5.0},
-          "launch_angle_deg": {"mean": 13.5, "std": 2.0},
-          "spin_rpm": {"mean": 2700, "std": 350},
-          "carry_yds": {"mean": 210.0, "std": 10.0},
-          "smash_factor": {"mean": 1.46, "std": 0.03}
+          "club_speed_mph": {
+            "mean": 90.0,
+            "std": 4.0
+          },
+          "ball_speed_mph": {
+            "mean": 131.0,
+            "std": 5.0
+          },
+          "launch_angle_deg": {
+            "mean": 13.5,
+            "std": 2.0
+          },
+          "spin_rpm": {
+            "mean": 2700,
+            "std": 350
+          },
+          "carry_yds": {
+            "mean": 210.0,
+            "std": 10.0
+          },
+          "smash_factor": {
+            "mean": 1.46,
+            "std": 0.03
+          }
         }
+      },
+      "pose_benchmarks": {
+        "_TODO": "Populate with published per-phase pose benchmarks from biomechanics literature (Kwon, Cheetham, Hellstr\u00f6m, McNally). Each phase object should have metric keys with {mean, std}. Leave as null until validated by real data. Pydantic extra='ignore' drops the _TODO key silently.",
+        "address": null,
+        "top": null,
+        "impact": null
       }
     },
     "5_hcp": {
-      "handicap_range": [1, 7],
+      "handicap_range": [
+        1,
+        7
+      ],
       "label": "5 HCP Female",
       "force_plate": {
-        "peak_pct_right_backswing": {"mean": 55.0, "std": 6.0},
-        "pct_left_at_impact": {"mean": 70.0, "std": 8.0},
-        "peak_force_bw": {"mean": 1.15, "std": 0.12},
-        "transition_duration_s": {"mean": 0.26, "std": 0.08}
+        "peak_pct_right_backswing": {
+          "mean": 55.0,
+          "std": 6.0
+        },
+        "pct_left_at_impact": {
+          "mean": 70.0,
+          "std": 8.0
+        },
+        "peak_force_bw": {
+          "mean": 1.15,
+          "std": 0.12
+        },
+        "transition_duration_s": {
+          "mean": 0.26,
+          "std": 0.08
+        }
       },
       "clubs": {
         "driver": {
-          "club_speed_mph": {"mean": 87.0, "std": 4.0},
-          "ball_speed_mph": {"mean": 125.0, "std": 6.0},
-          "launch_angle_deg": {"mean": 14.0, "std": 2.5},
-          "spin_rpm": {"mean": 2900, "std": 400},
-          "carry_yds": {"mean": 195.0, "std": 10.0},
-          "smash_factor": {"mean": 1.44, "std": 0.03}
+          "club_speed_mph": {
+            "mean": 87.0,
+            "std": 4.0
+          },
+          "ball_speed_mph": {
+            "mean": 125.0,
+            "std": 6.0
+          },
+          "launch_angle_deg": {
+            "mean": 14.0,
+            "std": 2.5
+          },
+          "spin_rpm": {
+            "mean": 2900,
+            "std": 400
+          },
+          "carry_yds": {
+            "mean": 195.0,
+            "std": 10.0
+          },
+          "smash_factor": {
+            "mean": 1.44,
+            "std": 0.03
+          }
         }
+      },
+      "pose_benchmarks": {
+        "_TODO": "Populate with published per-phase pose benchmarks from biomechanics literature (Kwon, Cheetham, Hellstr\u00f6m, McNally). Each phase object should have metric keys with {mean, std}. Leave as null until validated by real data. Pydantic extra='ignore' drops the _TODO key silently.",
+        "address": null,
+        "top": null,
+        "impact": null
       }
     },
     "10_hcp": {
-      "handicap_range": [8, 12],
+      "handicap_range": [
+        8,
+        12
+      ],
       "label": "10 HCP Female",
       "force_plate": {
-        "peak_pct_right_backswing": {"mean": 53.0, "std": 6.0},
-        "pct_left_at_impact": {"mean": 65.0, "std": 9.0},
-        "peak_force_bw": {"mean": 1.08, "std": 0.12},
-        "transition_duration_s": {"mean": 0.32, "std": 0.10}
+        "peak_pct_right_backswing": {
+          "mean": 53.0,
+          "std": 6.0
+        },
+        "pct_left_at_impact": {
+          "mean": 65.0,
+          "std": 9.0
+        },
+        "peak_force_bw": {
+          "mean": 1.08,
+          "std": 0.12
+        },
+        "transition_duration_s": {
+          "mean": 0.32,
+          "std": 0.1
+        }
       },
       "clubs": {
         "driver": {
-          "club_speed_mph": {"mean": 83.0, "std": 5.0},
-          "ball_speed_mph": {"mean": 119.0, "std": 6.0},
-          "launch_angle_deg": {"mean": 14.5, "std": 2.5},
-          "spin_rpm": {"mean": 3100, "std": 450},
-          "carry_yds": {"mean": 175.0, "std": 12.0},
-          "smash_factor": {"mean": 1.43, "std": 0.03}
+          "club_speed_mph": {
+            "mean": 83.0,
+            "std": 5.0
+          },
+          "ball_speed_mph": {
+            "mean": 119.0,
+            "std": 6.0
+          },
+          "launch_angle_deg": {
+            "mean": 14.5,
+            "std": 2.5
+          },
+          "spin_rpm": {
+            "mean": 3100,
+            "std": 450
+          },
+          "carry_yds": {
+            "mean": 175.0,
+            "std": 12.0
+          },
+          "smash_factor": {
+            "mean": 1.43,
+            "std": 0.03
+          }
         }
+      },
+      "pose_benchmarks": {
+        "_TODO": "Populate with published per-phase pose benchmarks from biomechanics literature (Kwon, Cheetham, Hellstr\u00f6m, McNally). Each phase object should have metric keys with {mean, std}. Leave as null until validated by real data. Pydantic extra='ignore' drops the _TODO key silently.",
+        "address": null,
+        "top": null,
+        "impact": null
       }
     },
     "15_hcp": {
-      "handicap_range": [13, 17],
+      "handicap_range": [
+        13,
+        17
+      ],
       "label": "15 HCP Female",
       "force_plate": {
-        "peak_pct_right_backswing": {"mean": 51.0, "std": 7.0},
-        "pct_left_at_impact": {"mean": 60.0, "std": 10.0},
-        "peak_force_bw": {"mean": 1.02, "std": 0.10},
-        "transition_duration_s": {"mean": 0.38, "std": 0.12}
+        "peak_pct_right_backswing": {
+          "mean": 51.0,
+          "std": 7.0
+        },
+        "pct_left_at_impact": {
+          "mean": 60.0,
+          "std": 10.0
+        },
+        "peak_force_bw": {
+          "mean": 1.02,
+          "std": 0.1
+        },
+        "transition_duration_s": {
+          "mean": 0.38,
+          "std": 0.12
+        }
       },
       "clubs": {
         "driver": {
-          "club_speed_mph": {"mean": 79.0, "std": 5.0},
-          "ball_speed_mph": {"mean": 111.0, "std": 7.0},
-          "launch_angle_deg": {"mean": 15.0, "std": 3.0},
-          "spin_rpm": {"mean": 3300, "std": 500},
-          "carry_yds": {"mean": 155.0, "std": 14.0},
-          "smash_factor": {"mean": 1.41, "std": 0.04}
+          "club_speed_mph": {
+            "mean": 79.0,
+            "std": 5.0
+          },
+          "ball_speed_mph": {
+            "mean": 111.0,
+            "std": 7.0
+          },
+          "launch_angle_deg": {
+            "mean": 15.0,
+            "std": 3.0
+          },
+          "spin_rpm": {
+            "mean": 3300,
+            "std": 500
+          },
+          "carry_yds": {
+            "mean": 155.0,
+            "std": 14.0
+          },
+          "smash_factor": {
+            "mean": 1.41,
+            "std": 0.04
+          }
         }
+      },
+      "pose_benchmarks": {
+        "_TODO": "Populate with published per-phase pose benchmarks from biomechanics literature (Kwon, Cheetham, Hellstr\u00f6m, McNally). Each phase object should have metric keys with {mean, std}. Leave as null until validated by real data. Pydantic extra='ignore' drops the _TODO key silently.",
+        "address": null,
+        "top": null,
+        "impact": null
       }
     }
   }
