@@ -9,3 +9,4 @@ mediapipe>=0.10
 zeroconf>=0.131.0
 opengolfcoach>=0.1.0; python_version < "3.13"
 pydantic>=2.5
+websockets>=13.0

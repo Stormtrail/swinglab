@@ -69,11 +69,18 @@ from ..recording.cop_preroll import CoPPreRollBuffer
 
 # Optional OBS overlay
 _OBS_AVAILABLE = False
+_OBS_IMPORT_ERROR: str | None = None
 try:
     from ..obs.server import OBSOverlayServer
     _OBS_AVAILABLE = True
-except ImportError:
-    pass
+except ImportError as _obs_err:
+    _OBS_IMPORT_ERROR = str(_obs_err)
+    log.warning(
+        "OBS overlay unavailable — import failed: %s. "
+        "Install the 'websockets' package (pip install 'websockets>=13.0') "
+        "to enable the OBS browser-source overlay.",
+        _obs_err,
+    )
 
 # Swing Coach
 from ..coach.collector import SwingCoachCollector
@@ -1605,6 +1612,18 @@ class MainWindow(QMainWindow):
 
     def _on_obs_settings(self) -> None:
         if not _OBS_AVAILABLE:
+            from PySide6.QtWidgets import QMessageBox
+            detail = _OBS_IMPORT_ERROR or "unknown"
+            QMessageBox.warning(
+                self,
+                "OBS Overlay Unavailable",
+                "The OBS browser-source overlay requires the 'websockets' "
+                "package, which is not installed.\n\n"
+                "Install it with:\n"
+                "    pip install 'websockets>=13.0'\n\n"
+                "Then restart the application.\n\n"
+                f"Import error: {detail}",
+            )
             return
         if self._obs is None:
             self._obs = OBSOverlayServer()
