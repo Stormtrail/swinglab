@@ -35,6 +35,9 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(380)
+        self.setMinimumHeight(400)
+        self.resize(460, 600)
+        self.setSizeGripEnabled(True)
         self.setModal(True)
 
         layout = QVBoxLayout(self)

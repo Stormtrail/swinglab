@@ -21,6 +21,9 @@ class OBSSettingsDialog(QDialog):
 
         self.setWindowTitle("OBS Overlay Settings")
         self.setMinimumWidth(350)
+        self.setMinimumHeight(340)
+        self.resize(440, 500)
+        self.setSizeGripEnabled(True)
 
         layout = QVBoxLayout(self)
 

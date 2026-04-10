@@ -40,6 +40,9 @@ class CameraSettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Camera Settings")
         self.setMinimumWidth(340)
+        self.setMinimumHeight(360)
+        self.resize(420, 520)
+        self.setSizeGripEnabled(True)
 
         layout = QVBoxLayout(self)
 

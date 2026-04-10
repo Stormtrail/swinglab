@@ -36,6 +36,9 @@ class CoachSettingsDialog(QDialog):
         self._store = profile_store
         self.setWindowTitle("Swing Coach Settings")
         self.setMinimumWidth(420)
+        self.setMinimumHeight(400)
+        self.resize(520, 580)
+        self.setSizeGripEnabled(True)
 
         layout = QVBoxLayout(self)
 
