@@ -330,12 +330,18 @@ class MainWindow(QMainWindow):
         self._compression_calc.reset()
         self._torque_calc.reset()
 
-        # Reset auto-tare for new connection (SHA-36)
-        self._auto_tare_pending = True
+        is_simulator = isinstance(backend, SimulatorBackend)
+        # Auto-tare removes physical sensor offsets (SHA-36). The simulator
+        # already emits golfer load, so subtracting its startup samples erases it.
+        self._auto_tare_pending = not is_simulator
         self._tare_offsets = None
+        if is_simulator:
+            # Discard any unfinished tare from the previous physical board.
+            self._tare_collecting = False
+            self._tare_samples = []
         self._bw_norm.reset()
 
-        kind = "Simulator" if isinstance(backend, SimulatorBackend) else "Board"
+        kind = "Simulator" if is_simulator else "Board"
         self._controls.set_status(f"{kind} active", "#00cc66")
 
         if not self._timer.isActive():
@@ -565,6 +571,9 @@ class MainWindow(QMainWindow):
         """Start collecting tare samples (step off boards first)."""
         if not self._backend or not self._backend.is_open:
             self._controls.set_status("Connect a board first", "orange")
+            return
+        if isinstance(self._backend, SimulatorBackend):
+            self._controls.set_status("Tare is only available for physical boards", "orange")
             return
         self._tare_collecting = True
         self._tare_samples = []
