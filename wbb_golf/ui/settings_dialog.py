@@ -3,6 +3,7 @@
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGroupBox, QLabel,
     QPushButton, QComboBox, QCheckBox, QSpinBox,
+    QWidget, QScrollArea, QFrame, QLayout,
 )
 from PySide6.QtCore import Signal
 
@@ -36,12 +37,22 @@ class SettingsDialog(QDialog):
         self.setWindowTitle("Settings")
         self.setMinimumWidth(380)
         self.setMinimumHeight(400)
-        self.resize(460, 600)
         self.setSizeGripEnabled(True)
         self.setModal(True)
 
-        layout = QVBoxLayout(self)
+        dialog_layout = QVBoxLayout(self)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        dialog_layout.addWidget(scroll, stretch=1)
+
+        contents = QWidget()
+        layout = QVBoxLayout(contents)
+        # Keep rows at their minimum sizes when the dialog is too short.
+        layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
+        scroll.setWidget(contents)
 
         # ── Board section ──
         board_group = QGroupBox("Board")
@@ -220,9 +231,15 @@ class SettingsDialog(QDialog):
         close_btn = QPushButton("Close")
         close_btn.clicked.connect(self.accept)
         close_row.addWidget(close_btn)
-        layout.addLayout(close_row)
+        dialog_layout.addLayout(close_row)
 
         self._apply_theme()
+        self.ensurePolished()
+        width = max(460, layout.minimumSize().width() +
+                    dialog_layout.contentsMargins().left() +
+                    dialog_layout.contentsMargins().right() +
+                    scroll.verticalScrollBar().sizeHint().width())
+        self.resize(min(width, self.screen().availableGeometry().width() - 24), 600)
 
     def _apply_theme(self):
         t = theme.current_theme()

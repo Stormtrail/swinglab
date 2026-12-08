@@ -75,8 +75,7 @@ class ControlsWidget(QWidget):
         sep.setStyleSheet("color: #555; padding: 0 4px;")
         layout.addWidget(sep)
 
-        self._settings_btn = QPushButton("\u2699")
-        self._settings_btn.setFixedSize(32, 32)
+        self._settings_btn = QPushButton("Settings")
         self._settings_btn.setCursor(Qt.PointingHandCursor)
         self._settings_btn.setToolTip("Settings")
         self._settings_btn.clicked.connect(self.settings_clicked.emit)
@@ -164,7 +163,8 @@ class ControlsWidget(QWidget):
         self._switching_theme = False
         self._settings_btn.setStyleSheet(
             f"QPushButton {{ background: {t['button_bg']}; color: {t['text']};"
-            f" border: none; border-radius: 16px; font-size: 18px; }}"
+            f" border: 1px solid {t['text_muted']}; border-radius: 4px;"
+            f" padding: 5px 10px; }}"
             f"QPushButton:hover {{ background: {t['button_hover']}; }}"
         )
         combo_style = (
