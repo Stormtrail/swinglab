@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use Qt's precise acquisition timer at the existing 16 ms interval.
+
 - Made Settings scroll when vertical space is limited so controls remain
   readable and reachable. The main toolbar now labels the Settings button.
 - Show the simulator's physical-board-only Tare message over Settings.

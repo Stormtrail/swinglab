@@ -250,6 +250,9 @@ class MainWindow(QMainWindow):
 
         # --- Timer ---
         self._timer = QTimer()
+        # Coarse timers can wake early. Use precise scheduling for acquisition
+        # while retaining the existing nominal UI update interval.
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self._tick)
 
         # --- Theme ---
