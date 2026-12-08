@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Use Qt's precise acquisition timer at the existing 16 ms interval.
+- Save completed swing compression results in live CSV recordings and in the
+  pre-roll buffer while preserving all valid samples in acquisition order.
 
 - Made Settings scroll when vertical space is limited so controls remain
   readable and reachable. The main toolbar now labels the Settings button.

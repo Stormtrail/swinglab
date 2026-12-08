@@ -742,6 +742,7 @@ class MainWindow(QMainWindow):
         """Called at ~60 Hz. Drain all available data and update UI."""
         sample = None
         torque_result = None
+        write_sample = None
 
         if self._playback:
             sample = self._playback.read()
@@ -760,6 +761,10 @@ class MainWindow(QMainWindow):
                     self._show_playback_video_frame()
 
         elif self._backend and self._backend.is_open:
+            if self._recorder:
+                write_sample = self._recorder.write
+            elif self._cop_preroll is not None:
+                write_sample = self._cop_preroll.push
             # Drain all pending readings, keep latest CoP
             for _ in range(10):  # max 10 per tick to avoid blocking
                 reading = self._backend.read()
@@ -797,12 +802,10 @@ class MainWindow(QMainWindow):
 
                 s = self._cop_calc.compute(reading)
                 if s is not None:
+                    if sample is not None and write_sample is not None:
+                        write_sample(sample, torque=torque_result)
                     sample = s
                     torque_result = self._torque_calc.update(s)
-                    if self._recorder:
-                        self._recorder.write(s, torque=torque_result)
-                    elif self._cop_preroll is not None:
-                        self._cop_preroll.push(s, torque=torque_result)
 
         if sample is None:
             return
@@ -824,6 +827,10 @@ class MainWindow(QMainWindow):
         self._cop_stability.update(sample.cop_x, sample.cop_y)
 
         compression_result = self._compression_calc.update(sample, phase, velocity)
+        # Keep all drained samples in order. Only the last one advances the
+        # phase detector this tick, so it carries any newly finalized result.
+        if write_sample is not None:
+            write_sample(sample, compression=compression_result, torque=torque_result)
 
         self._viz_tabs.update(sample, phase)
         self._weight_bars.update_data(sample)
