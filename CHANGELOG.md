@@ -4,6 +4,7 @@
 
 - Made Settings scroll when vertical space is limited so controls remain
   readable and reachable. The main toolbar now labels the Settings button.
+- Show the simulator's physical-board-only Tare message over Settings.
 
 - Fixed simulator startup and manual tare so the generated golfer load reaches
   CoP processing intact. Switching to the simulator discards unfinished tare

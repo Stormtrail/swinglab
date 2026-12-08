@@ -8,7 +8,7 @@ import time
 
 log = logging.getLogger("shanktuary.main")
 
-from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog, QPushButton
+from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog, QPushButton, QMessageBox
 from PySide6.QtCore import Qt, QTimer
 
 from ..board.base import (
@@ -567,13 +567,18 @@ class MainWindow(QMainWindow):
         if path:
             self._start_playback(path)
 
-    def _on_tare(self) -> None:
+    def _on_tare(self, settings_dialog: QDialog | None = None) -> None:
         """Start collecting tare samples (step off boards first)."""
         if not self._backend or not self._backend.is_open:
             self._controls.set_status("Connect a board first", "orange")
             return
         if isinstance(self._backend, SimulatorBackend):
-            self._controls.set_status("Tare is only available for physical boards", "orange")
+            message = "Tare is only available for physical boards."
+            # Settings is modal and can cover the main window's status text.
+            if settings_dialog is not None:
+                QMessageBox.information(settings_dialog, "Tare", message)
+            else:
+                self._controls.set_status(message, "orange")
             return
         self._tare_collecting = True
         self._tare_samples = []
@@ -1560,7 +1565,7 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         dlg.connect_requested.connect(self._on_connect)
-        dlg.tare_requested.connect(self._on_tare)
+        dlg.tare_requested.connect(lambda: self._on_tare(dlg))
         dlg.pair_requested.connect(self._on_pair)
         dlg.poweroff_requested.connect(self._on_poweroff_board)
         dlg.camera_toggled.connect(self._on_camera_toggle)

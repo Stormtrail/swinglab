@@ -40,7 +40,13 @@ def test_simulator_preserves_generated_load_on_startup_and_manual_tare(window, m
     MainWindow._start_backend(window, simulator)
 
     MainWindow._tick(window)
-    MainWindow._on_tare(window)
+    settings = Mock()
+    show_message = Mock()
+    monkeypatch.setattr("wbb_golf.ui.main_window.QMessageBox.information", show_message)
+    MainWindow._on_tare(window, settings)
+    show_message.assert_called_once_with(
+        settings, "Tare", "Tare is only available for physical boards."
+    )
     for _ in range(60):
         now += 0.02
         MainWindow._tick(window)
