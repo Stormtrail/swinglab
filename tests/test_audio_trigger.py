@@ -74,6 +74,7 @@ class TestAudioTriggerThread:
 
         fake_stream = FakeInputStream(blocks=[quiet, quiet, loud, quiet, quiet])
         triggered = threading.Event()
+        timestamps = []
 
         with patch.dict("sys.modules", {"sounddevice": MagicMock()}):
             import sys
@@ -82,6 +83,7 @@ class TestAudioTriggerThread:
             sd_mock.PortAudioError = OSError
 
             thread = AudioTriggerThread()
+            thread.trigger_timestamped.connect(timestamps.append, Qt.DirectConnection)
             thread.trigger_received.connect(
                 lambda: triggered.set(), Qt.DirectConnection
             )
@@ -97,6 +99,8 @@ class TestAudioTriggerThread:
             thread.wait(3000)
 
             assert triggered.is_set(), "trigger_received should have fired"
+            assert len(timestamps) == 1
+            assert 0 < timestamps[0] <= time.monotonic()
 
     def test_cooldown_prevents_rapid_retrigger(self):
         """Two loud blocks in quick succession should only trigger once."""

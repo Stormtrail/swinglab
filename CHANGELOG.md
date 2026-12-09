@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Save recording synchronization sidecars with UTC/monotonic clock anchors,
+  sample coverage, estimated pressure impacts, timestamped trigger receipts,
+  launch-monitor receipt IDs, and per-video capture timestamps. Prevent
+  same-second recordings from overwriting previous captures. Synchronize
+  force/video review by capture time; drain due replay samples and keep a
+  time-based CoP pre-roll window at higher acquisition rates.
+
 - Generate synthetic readings on a deterministic 100 Hz time grid, independent
   of polling cadence. Retain the original 80 kg constant-load baseline and add
   configurable bodyweight, mirrored handedness, and illustrative dynamic

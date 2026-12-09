@@ -53,7 +53,7 @@ def _scan_shots(data_dir: str) -> list[dict]:
 
         # Parse date from tag
         try:
-            dt = datetime.strptime(tag, "%Y%m%d_%H%M%S")
+            dt = datetime.strptime(tag[:15], "%Y%m%d_%H%M%S")
             date_str = dt.strftime("%b %d, %Y  %I:%M %p")
         except ValueError:
             date_str = tag

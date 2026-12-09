@@ -260,3 +260,55 @@ class TestTimestampSync:
         assert len(received[0]) == 2
         for rf in received[0]:
             assert rf.image[0, 0, 0] == 7
+
+
+def test_file_review_uses_recorded_timestamps_for_secondary_camera(qapp, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import sys
+
+    primary = Mock()
+    secondary = Mock()
+    for capture, count in ((primary, 4), (secondary, 3)):
+        capture.isOpened.return_value = True
+        capture.get.side_effect = lambda prop, count=count: count if prop == 1 else 30.0
+        capture.read.return_value = (True, np.zeros((4, 4, 3), dtype=np.uint8))
+    fake_cv2 = SimpleNamespace(
+        VideoCapture=lambda path: primary if path == "primary.mp4" else secondary,
+        CAP_PROP_FRAME_COUNT=1, CAP_PROP_FPS=2, CAP_PROP_POS_FRAMES=3,
+    )
+    monkeypatch.setitem(sys.modules, "cv2", fake_cv2)
+    controller = ReviewController()
+    controller.load_from_files(
+        {"cam_0": "primary.mp4", "cam_1": "secondary.mp4"},
+        frame_timestamps={"cam_0": [10.0, 10.04, 10.09, 10.13],
+                          "cam_1": [10.01, 10.10, 10.16]},
+    )
+    controller.seek(2)
+    assert controller.current_timestamp == 10.09
+    primary.set.assert_called_with(3, 2)
+    # The secondary frame nearest 10.09 is frame 1; it was also the
+    # next sequential frame after the initial read, so no seek is needed.
+    assert controller._file_next_frame["cam_1"] == 2
+    controller.release()
+
+
+def test_file_review_falls_back_when_frame_count_does_not_match(qapp, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import sys
+
+    capture = Mock()
+    capture.isOpened.return_value = True
+    capture.get.side_effect = lambda prop: 4 if prop == 1 else 30.0
+    capture.read.return_value = (True, np.zeros((4, 4, 3), dtype=np.uint8))
+    monkeypatch.setitem(sys.modules, "cv2", SimpleNamespace(
+        VideoCapture=lambda path: capture, CAP_PROP_FRAME_COUNT=1,
+        CAP_PROP_FPS=2, CAP_PROP_POS_FRAMES=3,
+    ))
+    controller = ReviewController()
+    controller.load_from_files({"cam_0": "video.mp4"}, frame_timestamps={"cam_0": [10.0]})
+    assert controller.current_timestamp is None
+    controller.seek(3)
+    capture.set.assert_called_with(3, 3)
+    controller.release()

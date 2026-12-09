@@ -410,15 +410,16 @@ class DashboardContainer(QMainWindow):
         return result
 
     def push_frame_to_buffer(self, camera_id: str, image, landmarks=None,
-                             world_landmarks=None) -> None:
+                             world_landmarks=None, timestamp: float | None = None) -> None:
         """Push a frame to the buffer for the given camera (if buffering)."""
+        frame_time = time.monotonic() if timestamp is None else timestamp
         buf = self._frame_buffers.get(camera_id)
         if buf is not None:
-            buf.push(image, time.monotonic(), landmarks, world_landmarks)
+            buf.push(image, frame_time, landmarks, world_landmarks)
         # Also push to pre-roll buffer if active
         pr = self._preroll_buffers.get(camera_id)
         if pr is not None:
-            pr.push(image, time.monotonic(), landmarks, world_landmarks)
+            pr.push(image, frame_time, landmarks, world_landmarks)
 
     # --- Pre-roll buffering (for auto-trigger) ---
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import bisect
+import math
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -46,6 +48,7 @@ class ReviewController(QObject):
 
         # File-backed: track expected next frame to avoid expensive seeks
         self._file_next_frame: dict[str, int] = {}
+        self._file_timestamps: dict[str, list[float]] = {}
 
         # Timestamp-based multi-camera sync (SHA-28):
         # The primary camera drives the timeline; secondary cameras look up
@@ -97,7 +100,8 @@ class ReviewController(QObject):
             return 30.0
         return (len(best) - 1) / duration
 
-    def load_from_files(self, video_paths: dict[str, str], fps: float = 30.0) -> None:
+    def load_from_files(self, video_paths: dict[str, str], fps: float = 30.0,
+                        frame_timestamps: dict[str, list[float]] | None = None) -> None:
         """Load review data from MP4 video files."""
         self.release()
         self._fps = fps
@@ -113,11 +117,22 @@ class ReviewController(QObject):
             if cap.isOpened():
                 self._captures[cam_id] = cap
                 n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+                timestamps = (frame_timestamps or {}).get(cam_id, [])
+                if (timestamps and len(timestamps) == n
+                        and all(isinstance(t, (float, int)) and math.isfinite(t) for t in timestamps)
+                        and all(a <= b for a, b in zip(timestamps, timestamps[1:]))):
+                    self._file_timestamps[cam_id] = timestamps
                 if n > max_frames:
                     max_frames = n
-                detected_fps = cap.get(cv2.CAP_PROP_FPS)
-                if detected_fps > 0:
-                    self._fps = detected_fps
+                    self._primary_cam = cam_id
+                    detected_fps = cap.get(cv2.CAP_PROP_FPS)
+                    if detected_fps > 0:
+                        self._fps = detected_fps
+        self._primary_timestamps = self._file_timestamps.get(self._primary_cam, [])
+        if len(self._primary_timestamps) > 1:
+            duration = self._primary_timestamps[-1] - self._primary_timestamps[0]
+            if duration > 0:
+                self._fps = (len(self._primary_timestamps) - 1) / duration
         self._total_frames = max_frames
         self._current_frame = 0
         self._file_next_frame.clear()
@@ -181,6 +196,7 @@ class ReviewController(QObject):
         for cap in self._captures.values():
             cap.release()
         self._captures.clear()
+        self._file_timestamps.clear()
         self._buffers.clear()
         self._file_next_frame.clear()
         self._primary_cam = ""
@@ -200,6 +216,12 @@ class ReviewController(QObject):
         return self._current_frame
 
     @property
+    def current_timestamp(self) -> float | None:
+        if self._current_frame < len(self._primary_timestamps):
+            return self._primary_timestamps[self._current_frame]
+        return None
+
+    @property
     def is_playing(self) -> bool:
         return self._playing
 
@@ -212,7 +234,11 @@ class ReviewController(QObject):
     def _on_timer(self) -> None:
         # Time-based advancement: compute target frame from wall-clock elapsed
         elapsed = time.monotonic() - self._play_start_time
-        target = self._play_start_frame + int(elapsed * self._fps * self._speed)
+        if self._primary_timestamps:
+            target_ts = self._primary_timestamps[self._play_start_frame] + elapsed * self._speed
+            target = bisect.bisect_right(self._primary_timestamps, target_ts) - 1
+        else:
+            target = self._play_start_frame + int(elapsed * self._fps * self._speed)
         target = min(target, self._total_frames - 1)
 
         if target >= self._total_frames - 1:
@@ -261,12 +287,19 @@ class ReviewController(QObject):
                 # sequential cap.read() is far cheaper than seek+read for
                 # compressed video (H.264) where seek decodes from the
                 # nearest keyframe.
+                frame_index = self._current_frame
+                target_ts = self.current_timestamp
+                timestamps = self._file_timestamps.get(cam_id)
+                if cam_id != self._primary_cam and target_ts is not None and timestamps:
+                    pos = bisect.bisect_left(timestamps, target_ts)
+                    candidates = (max(0, pos - 1), min(pos, len(timestamps) - 1))
+                    frame_index = min(candidates, key=lambda i: abs(timestamps[i] - target_ts))
                 expected = self._file_next_frame.get(cam_id, -1)
-                if self._current_frame != expected:
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, self._current_frame)
+                if frame_index != expected:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, frame_index)
                 ok, frame = cap.read()
                 if ok:
-                    self._file_next_frame[cam_id] = self._current_frame + 1
+                    self._file_next_frame[cam_id] = frame_index + 1
                     frames.append(ReviewFrame(
                         camera_id=cam_id,
                         image=frame,

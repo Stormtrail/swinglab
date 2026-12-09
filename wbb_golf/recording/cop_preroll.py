@@ -17,6 +17,7 @@ class CoPBufferedSample:
     sample: CoPSample | InvalidCoPSample
     compression: CompressionResult | None = None
     torque: TorqueSample | None = None
+    impact_detected: bool = False
 
 
 class CoPPreRollBuffer:
@@ -25,8 +26,9 @@ class CoPPreRollBuffer:
     Default capacity is 180 samples (~3 s at 60 Hz).
     """
 
-    def __init__(self, capacity: int = 180) -> None:
+    def __init__(self, capacity: int = 180, duration_s: float | None = None) -> None:
         self._capacity = max(1, capacity)
+        self._duration_s = duration_s
         self._buffer: deque[CoPBufferedSample] = deque(maxlen=self._capacity)
 
     def push(
@@ -34,8 +36,13 @@ class CoPPreRollBuffer:
         sample: CoPSample | InvalidCoPSample,
         compression: CompressionResult | None = None,
         torque: TorqueSample | None = None,
+        impact_detected: bool = False,
     ) -> None:
-        self._buffer.append(CoPBufferedSample(sample, compression, torque))
+        self._buffer.append(CoPBufferedSample(sample, compression, torque, impact_detected))
+        if self._duration_s is not None:
+            cutoff = sample.timestamp - self._duration_s
+            while self._buffer and self._buffer[0].sample.timestamp < cutoff:
+                self._buffer.popleft()
 
     def flush(self) -> list[CoPBufferedSample]:
         """Return all buffered samples and clear the buffer."""

@@ -1,5 +1,6 @@
 """Playback controller for replaying recorded CSV data."""
 
+from dataclasses import replace
 import time
 
 from ..processing.cop import CoPSample, InvalidCoPSample
@@ -46,22 +47,7 @@ class PlaybackController:
             # contribute position, velocity or other derived swing metrics.
             if isinstance(sample, InvalidCoPSample):
                 return sample
-            # Restamp to current time so trail rendering works
-            return CoPSample(
-                cop_x=sample.cop_x,
-                cop_y=sample.cop_y,
-                total_kg=sample.total_kg,
-                pct_left=sample.pct_left,
-                pct_right=sample.pct_right,
-                pct_front=sample.pct_front,
-                pct_back=sample.pct_back,
-                timestamp=time.monotonic(),
-                raw=sample.raw,
-                left_kg=sample.left_kg,
-                right_kg=sample.right_kg,
-                left_pct_front=sample.left_pct_front,
-                left_pct_back=sample.left_pct_back,
-                right_pct_front=sample.right_pct_front,
-                right_pct_back=sample.right_pct_back,
-            )
+            # Map to the playback clock while preserving relative sample
+            # timing, even when multiple samples are drained on one UI tick.
+            return replace(sample, timestamp=self._start_wall + elapsed_data / self._speed)
         return None

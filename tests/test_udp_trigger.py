@@ -15,6 +15,8 @@ class TestNovaUDPTriggerThread:
         """Sending a UDP packet to port 8875 should emit trigger_received."""
         thread = NovaUDPTriggerThread()
         event = threading.Event()
+        timestamps = []
+        thread.trigger_timestamped.connect(timestamps.append, Qt.DirectConnection)
         # Use DirectConnection so the slot runs in the emitting thread (no event loop needed)
         thread.trigger_received.connect(lambda: event.set(), Qt.DirectConnection)
         thread.start()
@@ -23,10 +25,13 @@ class TestNovaUDPTriggerThread:
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            before = time.monotonic()
             sock.sendto(b"trigger", ("127.0.0.1", NovaUDPTriggerThread.PORT))
             sock.close()
             # Wait for signal delivery (processed in thread, signal queued)
             assert event.wait(timeout=2.0), "trigger_received not emitted within 2s"
+            assert len(timestamps) == 1
+            assert before <= timestamps[0] <= time.monotonic()
         finally:
             thread.stop()
 

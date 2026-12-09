@@ -1,5 +1,6 @@
 """Main application window composing all widgets with a QTimer update loop."""
 
+from bisect import bisect_left
 import glob
 import logging
 import math
@@ -25,6 +26,7 @@ from ..processing.compression import CompressionCalculator
 from ..processing.torque import TorqueCalculator
 from ..recording.recorder import SwingRecorder, get_data_dir
 from ..recording.loader import load_recording
+from ..recording.synchronization import load_sync_metadata
 from ..recording.folder_observer import ReplayFolderObserver
 from ..export import TRCWriter, KVAWriter
 from .dashboard_container import DashboardContainer
@@ -474,7 +476,8 @@ class MainWindow(QMainWindow):
                         fps = self._camera_mgr.get_fps(cam_id)
                         rec = VideoRecorder(get_data_dir(), fps=fps)
                         suffix = f"_{cam_id}" if len(self._camera_mgr.slots) > 1 else ""
-                        rec.start(tag + suffix)
+                        video_path = rec.start(tag + suffix)
+                        self._recorder.register_video(cam_id, video_path)
                         self._video_recorders[cam_id] = rec
 
     def _on_exit_setup(self) -> None:
@@ -511,6 +514,7 @@ class MainWindow(QMainWindow):
             has_frames = any(len(b) > 0 for b in buffers.values())
             if has_frames:
                 self._save_kinovea_exports(buffers, ts_tag)
+                self._review_force_samples = load_recording(path) if path else None
                 self._enter_review_from_buffers(buffers)
             else:
                 # No frames to review — exit recording mode immediately
@@ -726,7 +730,17 @@ class MainWindow(QMainWindow):
             if self._playback is not None:
                 self._playback.stop()
                 self._playback = None
-            self._enter_review_from_files(video_paths)
+            frame_timestamps = {}
+            try:
+                metadata = load_sync_metadata(path)
+                if metadata is not None:
+                    for cam_id, video_path in video_paths.items():
+                        for video in metadata.get("videos", {}).values():
+                            if video.get("file") == os.path.basename(video_path):
+                                frame_timestamps[cam_id] = video.get("frame_timestamps_monotonic_s", [])
+            except (OSError, ValueError, AttributeError, TypeError):
+                log.warning("Invalid synchronization metadata; falling back to legacy video timing")
+            self._enter_review_from_files(video_paths, frame_timestamps)
         else:
             # Legacy single-video forward playback
             try:
@@ -751,8 +765,20 @@ class MainWindow(QMainWindow):
         calibration_interrupted = False
 
         if self._playback:
-            sample = self._playback.read()
-            if sample is None and self._playback.finished:
+            received = False
+            # Like live acquisition, drain the readings due on this tick.
+            # A 100 Hz recording must not be replayed at the 60 Hz GUI rate.
+            for _ in range(10):
+                entry = self._playback.read()
+                if entry is None:
+                    break
+                received = True
+                if isinstance(entry, InvalidCoPSample):
+                    calibration_interrupted = True
+                    continue
+                sample = entry
+                torque_result = self._torque_calc.update(sample)
+            if not received and self._playback.finished:
                 self._controls.set_status("Playback finished", "gray")
                 self._playback = None
                 self._in_review = False
@@ -760,14 +786,8 @@ class MainWindow(QMainWindow):
                     self._video_reader.release()
                     self._video_reader = None
                 return
-            if sample is not None:
-                # Sync video even when this time slot has no usable CoP.
-                if self._video_reader is not None:
-                    self._show_playback_video_frame()
-                if isinstance(sample, InvalidCoPSample):
-                    self._bw_norm.interrupt()
-                    return
-                torque_result = self._torque_calc.update(sample)
+            if received and self._video_reader is not None:
+                self._show_playback_video_frame()
 
         elif self._backend and self._backend.is_open:
             if self._recorder:
@@ -840,7 +860,9 @@ class MainWindow(QMainWindow):
                     write_sample(entry, torque=torque)
             return
 
+        previous_phase = self._swing_detector.phase
         phase = self._swing_detector.update(sample)
+        impact_detected = phase == SwingPhase.IMPACT and previous_phase != phase
         velocity = self._velocity_calc.update(sample)
         self._stance_calib.update(sample)
 
@@ -862,7 +884,7 @@ class MainWindow(QMainWindow):
         if write_sample is not None:
             for entry, torque in recorded:
                 write_sample(entry, compression=compression_result if entry is sample else None,
-                             torque=torque)
+                             torque=torque, impact_detected=impact_detected and entry is sample)
 
         self._viz_tabs.update(sample, phase)
         self._weight_bars.update_data(sample)
@@ -1209,12 +1231,14 @@ class MainWindow(QMainWindow):
         self._viz_tabs.push_frame_to_buffer(
             camera_id, pose_frame.image,
             landmarks=landmarks,
-            world_landmarks=world_lm,
+            world_landmarks=world_lm, timestamp=pose_frame.timestamp,
         )
         # Write to video recorder if recording
         rec = self._video_recorders.get(camera_id)
         if rec is not None:
             rec.write(pose_frame.image)
+            if self._recorder is not None:
+                self._recorder.add_video_frame(camera_id, pose_frame.timestamp)
         # Cache pose values from first camera with valid pose
         if result is not None and getattr(result, "has_landmarks", False):
             self._last_pose_values = {
@@ -1267,7 +1291,8 @@ class MainWindow(QMainWindow):
         self._wire_review_controller()
         self._controls.set_review_mode(True)
 
-    def _enter_review_from_files(self, video_paths: dict[str, str]) -> None:
+    def _enter_review_from_files(self, video_paths: dict[str, str],
+                                 frame_timestamps: dict[str, list[float]] | None = None) -> None:
         """Enter review mode using MP4 video files."""
         self._in_review = True
         # Create temporary camera tabs for any missing cameras
@@ -1277,7 +1302,7 @@ class MainWindow(QMainWindow):
                 tab.remove_requested.connect(self._on_camera_remove)
 
         self._review_ctrl = ReviewController(self)
-        self._review_ctrl.load_from_files(video_paths)
+        self._review_ctrl.load_from_files(video_paths, frame_timestamps=frame_timestamps)
         # enter_review creates dual view if needed
         self._viz_tabs.enter_review(self._review_ctrl.total_frames)
         # Wire AFTER enter_review so the dual view / transport bar exist
@@ -1353,11 +1378,19 @@ class MainWindow(QMainWindow):
         samples = self._review_force_samples
         if not samples or total_frames <= 0:
             return None
-        # Linear mapping: fraction through video → same fraction through force data
-        frac = frame_index / max(total_frames - 1, 1)
-        idx = int(frac * (len(samples) - 1))
-        idx = max(0, min(idx, len(samples) - 1))
-        return samples[idx]
+        target = self._review_ctrl.current_timestamp if self._review_ctrl else None
+        if target is None:
+            # Legacy recordings have no frame time references. Interpolate
+            # elapsed recording time rather than assuming uniform row spacing.
+            frac = frame_index / max(total_frames - 1, 1)
+            target = samples[0].timestamp + frac * (samples[-1].timestamp - samples[0].timestamp)
+        elif not samples[0].timestamp <= target <= samples[-1].timestamp:
+            return None
+        pos = bisect_left(samples, target, key=lambda entry: entry.timestamp)
+        candidates = (max(0, pos - 1), min(pos, len(samples) - 1))
+        idx = min(candidates, key=lambda i: abs(samples[i].timestamp - target))
+        sample = samples[idx]
+        return sample if isinstance(sample, CoPSample) else None
 
     def _on_review_finished(self) -> None:
         """Playback reached end."""
@@ -1441,7 +1474,7 @@ class MainWindow(QMainWindow):
         self._nova_thread.start()
         # Start UDP trigger listener
         self._udp_trigger = NovaUDPTriggerThread()
-        self._udp_trigger.trigger_received.connect(self._on_udp_trigger)
+        self._udp_trigger.trigger_timestamped.connect(self._on_udp_trigger)
         self._udp_trigger.error.connect(self._on_udp_trigger_error)
         self._udp_trigger.start()
         self._controls.set_status("Nova starting...", "#cccc00")
@@ -1479,7 +1512,7 @@ class MainWindow(QMainWindow):
             cooldown_s=self._settings.get("audio_cooldown", 2.0),
         )
         self._audio_trigger = AudioTriggerThread(config=cfg)
-        self._audio_trigger.trigger_received.connect(self._on_audio_trigger)
+        self._audio_trigger.trigger_timestamped.connect(self._on_audio_trigger)
         self._audio_trigger.error.connect(self._on_audio_trigger_error)
         self._audio_trigger.start()
         # Ensure pre-roll is active so the trigger has data to capture
@@ -1731,6 +1764,9 @@ class MainWindow(QMainWindow):
             if tag:
                 self._shot_recorder = ShotRecorder(get_data_dir())
                 self._shot_recorder.start(tag)
+        if self._recorder:
+            self._recorder.add_event("launch_monitor_shot", "nova_tcp_receipt",
+                                     shot.timestamp, f"{shot.device_id}:{shot.shot_number}")
         if self._shot_recorder:
             self._shot_recorder.write(shot)
 
@@ -1765,7 +1801,8 @@ class MainWindow(QMainWindow):
 
     def _start_preroll(self) -> None:
         """Start both CoP and camera pre-roll buffers."""
-        self._cop_preroll = CoPPreRollBuffer()
+        # Keep roughly three seconds regardless of the acquisition rate.
+        self._cop_preroll = CoPPreRollBuffer(capacity=1000, duration_s=3.0)
         self._viz_tabs.start_preroll_buffering()
 
     def _stop_preroll(self) -> None:
@@ -1773,18 +1810,19 @@ class MainWindow(QMainWindow):
         self._cop_preroll = None
         self._viz_tabs.stop_preroll_buffering()
 
-    def _on_udp_trigger(self) -> None:
-        """Handle UDP trigger from Nova — delegates to shared auto-trigger."""
-        self._on_auto_trigger()
+    def _on_udp_trigger(self, timestamp: float) -> None:
+        """Nova UDP receipt time, which can lag the physical strike."""
+        self._on_auto_trigger("nova_udp_receipt", timestamp)
 
-    def _on_audio_trigger(self) -> None:
-        """Handle audio impact trigger — delegates to shared auto-trigger."""
-        self._on_auto_trigger()
+    def _on_audio_trigger(self, timestamp: float) -> None:
+        """Audio block detection time; includes input and block latency."""
+        self._on_auto_trigger("audio_threshold", timestamp)
 
-    def _on_auto_trigger(self) -> None:
+    def _on_auto_trigger(self, source: str, timestamp: float) -> None:
         """Shared auto-trigger handler for any trigger source (Nova UDP, audio)."""
-        # Guard: skip if already recording, in review, or auto-capture in progress
+        # A trigger during manual or automatic recording is still useful metadata.
         if self._recorder is not None:
+            self._recorder.add_event("trigger", source, timestamp)
             return
         if self._review_ctrl is not None:
             return
@@ -1801,13 +1839,14 @@ class MainWindow(QMainWindow):
 
         # 3. Create SwingRecorder and write pre-roll CoP data
         self._recorder = SwingRecorder()
-        self._recorder.start()
+        self._recorder.start(capture_mode="auto")
+        self._recorder.add_event("trigger", source, timestamp)
         # Tag the shot that triggered this auto-capture for replay
         if self._recorder.timestamp_tag:
             self._viz_tabs.tag_last_nova_shot(self._recorder.timestamp_tag)
         for bs in cop_preroll:
             self._recorder.write(bs.sample, compression=bs.compression,
-                                 torque=bs.torque)
+                                 torque=bs.torque, impact_detected=bs.impact_detected)
 
         # 4. Start frame buffering and inject pre-roll frames
         self._viz_tabs.start_frame_buffering()
@@ -1822,10 +1861,12 @@ class MainWindow(QMainWindow):
                         fps = self._camera_mgr.get_fps(cam_id)
                         rec = VideoRecorder(get_data_dir(), fps=fps)
                         suffix = f"_{cam_id}" if len(self._camera_mgr.slots) > 1 else ""
-                        rec.start(tag + suffix)
-                        # Write pre-roll frames to video
+                        video_path = rec.start(tag + suffix)
+                        self._recorder.register_video(cam_id, video_path)
+                        # Write pre-roll frames to video with their captured timestamps.
                         for f in frame_preroll.get(cam_id, []):
                             rec.write(f.image)
+                            self._recorder.add_video_frame(cam_id, f.timestamp)
                         self._video_recorders[cam_id] = rec
 
         # 6. Update UI

@@ -64,6 +64,7 @@ class AudioTriggerThread(QThread):
     """
 
     trigger_received = Signal()
+    trigger_timestamped = Signal(float)
     level_changed = Signal(float)
     error = Signal(str)
 
@@ -132,6 +133,7 @@ class AudioTriggerThread(QThread):
                     if now - self._last_trigger >= cfg.cooldown_s:
                         self._last_trigger = now
                         logger.info("Audio trigger fired (rms=%.4f)", rms)
+                        self.trigger_timestamped.emit(now)
                         self.trigger_received.emit()
         except sd.PortAudioError as exc:
             if self._running:

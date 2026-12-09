@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import time
 
 from PySide6.QtCore import QThread, Signal
 
@@ -16,6 +17,7 @@ class NovaUDPTriggerThread(QThread):
     """
 
     trigger_received = Signal()
+    trigger_timestamped = Signal(float)
     error = Signal(str)
 
     PORT = 8875
@@ -41,6 +43,7 @@ class NovaUDPTriggerThread(QThread):
                 try:
                     sock.recvfrom(1024)
                     if self._running:
+                        self.trigger_timestamped.emit(time.monotonic())
                         self.trigger_received.emit()
                 except socket.timeout:
                     continue
