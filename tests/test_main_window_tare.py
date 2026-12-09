@@ -9,7 +9,7 @@ import pytest
 from wbb_golf.board.base import BoardOrientation, SensorReading
 from wbb_golf.board.simulator import SimulatorBackend
 from wbb_golf.processing.compression import CompressionResult
-from wbb_golf.processing.cop import CoPCalculator, InvalidCoPSample
+from wbb_golf.processing.cop import BodyWeightNormalizer, CoPCalculator, InvalidCoPSample
 from wbb_golf.processing.swing import SwingPhase
 from wbb_golf.processing.torque import TorqueCalculator
 from wbb_golf.recording.cop_preroll import CoPPreRollBuffer
@@ -21,7 +21,7 @@ from wbb_golf.ui.playback import PlaybackController
 
 @pytest.fixture
 def window():
-    return SimpleNamespace(
+    window = SimpleNamespace(
         _backend=None,
         _playback=None,
         _recorder=None,
@@ -35,14 +35,18 @@ def window():
         _bw_norm=Mock(is_calibrated=False),
         _controls=Mock(),
         _timer=Mock(),
+        _coach_collector=Mock(),
         _tare_collecting=False,
         _tare_samples=[],
         _cop_calc=Mock(**{"compute.return_value": None}),
     )
+    window._reset_bodyweight = lambda: MainWindow._reset_bodyweight(window)
+    return window
 
 
 def test_simulator_preserves_generated_load_on_startup_and_manual_tare(window, monkeypatch):
     simulator = SimulatorBackend()
+    window._bw_norm = BodyWeightNormalizer()
     # Start the simulator while the previous physical board is collecting tare.
     window._tare_collecting = True
     window._tare_samples = [SensorReading(1, 2, 3, 4, 0)]
@@ -70,6 +74,7 @@ def test_simulator_preserves_generated_load_on_startup_and_manual_tare(window, m
     assert not window._tare_collecting
     assert window._tare_samples == []
     assert not window._auto_tare_pending
+    assert window._bw_norm.bodyweight_kg == pytest.approx(80.0)
 
 
 @pytest.mark.parametrize("manual", [False, True], ids=["automatic", "manual"])

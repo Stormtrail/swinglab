@@ -108,6 +108,7 @@ class MainWindow(QMainWindow):
         self._compression_calc = CompressionCalculator()
         self._torque_calc = TorqueCalculator()
         self._bw_norm = BodyWeightNormalizer()
+        self._bw_profile_id: str | None = None
         self._cop_stability = CoPStabilityMetric()
         self._recorder: SwingRecorder | None = None
         self._playback: PlaybackController | None = None
@@ -343,7 +344,7 @@ class MainWindow(QMainWindow):
             # Discard any unfinished tare from the previous physical board.
             self._tare_collecting = False
             self._tare_samples = []
-        self._bw_norm.reset()
+        self._reset_bodyweight()
 
         kind = "Simulator" if is_simulator else "Board"
         self._controls.set_status(f"{kind} active", "#00cc66")
@@ -381,7 +382,7 @@ class MainWindow(QMainWindow):
             # Reset auto-tare for new connection (SHA-36)
             self._auto_tare_pending = True
             self._tare_offsets = None
-            self._bw_norm.reset()
+            self._reset_bodyweight()
             self._controls.set_status("Dual WBB active", "#00cc66")
             if not self._timer.isActive():
                 self._timer.start(self.UPDATE_INTERVAL_MS)
@@ -586,6 +587,7 @@ class MainWindow(QMainWindow):
             return
         self._tare_collecting = True
         self._tare_samples = []
+        self._reset_bodyweight()
         self._controls.set_status("Taring... step off the boards", "#cccc00")
 
     # ---- Auto-update ----
@@ -688,6 +690,7 @@ class MainWindow(QMainWindow):
             self._controls.set_status("Empty recording", "#cc3333")
             return
 
+        self._reset_bodyweight()
         self._playback = PlaybackController(samples)
         self._playback.start()
         self._viz_tabs.clear_all()
@@ -745,6 +748,7 @@ class MainWindow(QMainWindow):
         torque_result = None
         write_sample = None
         recorded = []
+        calibration_interrupted = False
 
         if self._playback:
             sample = self._playback.read()
@@ -761,6 +765,7 @@ class MainWindow(QMainWindow):
                 if self._video_reader is not None:
                     self._show_playback_video_frame()
                 if isinstance(sample, InvalidCoPSample):
+                    self._bw_norm.interrupt()
                     return
                 torque_result = self._torque_calc.update(sample)
 
@@ -784,6 +789,7 @@ class MainWindow(QMainWindow):
                 # Do not let non-finite sensor values contaminate tare or
                 # derived metrics, even if a physical tare is in progress.
                 if not math.isfinite(reading.total):
+                    calibration_interrupted = True
                     if write_sample is not None:
                         recorded.append((InvalidCoPSample(reading, "non_finite_load"), None))
                     continue
@@ -797,6 +803,7 @@ class MainWindow(QMainWindow):
 
                 # Tare collection: gather 50 samples then compute offsets
                 if self._tare_collecting:
+                    calibration_interrupted = True
                     if write_sample is not None:
                         recorded.append((InvalidCoPSample(reading, "tare"), None))
                     self._tare_samples.append(reading)
@@ -815,6 +822,7 @@ class MainWindow(QMainWindow):
 
                 s = self._cop_calc.compute(reading)
                 if s is None:
+                    calibration_interrupted = True
                     if write_sample is not None:
                         recorded.append((InvalidCoPSample(reading, "cop_unavailable"), None))
                     continue
@@ -822,6 +830,9 @@ class MainWindow(QMainWindow):
                 torque_result = self._torque_calc.update(s)
                 if write_sample is not None:
                     recorded.append((s, torque_result))
+
+        if calibration_interrupted:
+            self._bw_norm.interrupt()
 
         if sample is None:
             if write_sample is not None:
@@ -833,13 +844,13 @@ class MainWindow(QMainWindow):
         velocity = self._velocity_calc.update(sample)
         self._stance_calib.update(sample)
 
-        # Body-weight normalization: auto-calibrate during quiet standing
-        if not self._bw_norm.is_calibrated:
-            self._bw_norm.feed(sample.total_kg)
-            if self._bw_norm.is_calibrated:
-                # Set noise floor to 5% BW (Cleland et al. 2023)
-                self._cop_calc.set_noise_floor_from_bodyweight(
-                    self._bw_norm.bodyweight_kg)
+        # Calibrate only from stable address loading. An invalid reading
+        # anywhere in the acquisition batch breaks the candidate window.
+        self._bw_norm.feed(
+            sample.total_kg,
+            eligible=phase == SwingPhase.ADDRESS and not calibration_interrupted,
+            timestamp=sample.timestamp,
+        )
         sample.force_bw = self._bw_norm.normalize(sample.total_kg)
 
         # CoP stability tracking (RMS sway + path length)
@@ -912,15 +923,16 @@ class MainWindow(QMainWindow):
         if self._obs is not None:
             self._obs.push(values)
 
-        # Feed Swing Coach collector
+        # Give the collector the current reference before it consumes a sample.
+        self._coach_collector.set_bodyweight(
+            self._bw_norm.bodyweight_kg if self._bw_norm.is_calibrated else None
+        )
         self._coach_collector.feed(
             sample, phase,
             velocity=velocity,
             torque=torque_result,
             compression=compression_result,
         )
-        if self._bw_norm.is_calibrated:
-            self._coach_collector.set_bodyweight(self._bw_norm.bodyweight_kg)
 
         # Update stance calibration UI
         if self._stance_calib.state not in (CalibrationState.IDLE, CalibrationState.DONE):
@@ -1564,8 +1576,20 @@ class MainWindow(QMainWindow):
             self._apply_profile(profile)
             self._refresh_profile_ui()
 
+    def _reset_bodyweight(self) -> None:
+        """Clear the previous golfer or connection's normalization reference."""
+        self._bw_norm.reset()
+        self._coach_collector.set_bodyweight(None)
+        if isinstance(self._backend, SimulatorBackend) and self._backend.is_open:
+            # The simulator's reference load is known; its cycling swing
+            # does not contain a full second of quiet address.
+            self._bw_norm.calibrate(4 * self._backend.BASE_LOAD)
+
     def _apply_profile(self, profile) -> None:
         """Push profile settings into the analyzer and collector."""
+        if self._bw_profile_id != profile.id:
+            self._bw_profile_id = profile.id
+            self._reset_bodyweight()
         self._coach_analyzer.gender = profile.gender
         self._coach_analyzer.handicap = profile.handicap
         self._coach_collector.active_club = profile.active_club

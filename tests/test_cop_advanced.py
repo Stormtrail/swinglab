@@ -68,6 +68,48 @@ class TestBodyWeightNormalizer:
         assert bw.bodyweight_kg == pytest.approx(80.0)
 
 
+    def test_unstable_window_slides_until_load_is_stable(self):
+        bw = BodyWeightNormalizer()
+        for i in range(60):
+            bw.feed(40.0 if i % 2 == 0 else 100.0)
+        assert not bw.is_calibrated
+        for _ in range(60):
+            bw.feed(80.0)
+        assert bw.bodyweight_kg == pytest.approx(80.0)
+
+    @pytest.mark.parametrize("interrupting_load, eligible", [
+        (0.0, True), (29.0, True), (float("nan"), True),
+        (float("inf"), True), (80.0, False),
+    ])
+    def test_bad_or_non_address_sample_breaks_standing_window(self, interrupting_load, eligible):
+        bw = BodyWeightNormalizer()
+        for _ in range(59):
+            bw.feed(80.0)
+        bw.feed(interrupting_load, eligible=eligible)
+        for _ in range(59):
+            bw.feed(80.0)
+        assert not bw.is_calibrated
+        bw.feed(80.0)
+        assert bw.is_calibrated
+
+    def test_acquisition_gap_breaks_standing_window(self):
+        bw = BodyWeightNormalizer()
+        for i in range(59):
+            bw.feed(80.0, timestamp=i / 60)
+        bw.feed(80.0, timestamp=2.0)
+        assert not bw.is_calibrated
+        for i in range(1, 60):
+            bw.feed(80.0, timestamp=2.0 + i / 60)
+        assert bw.is_calibrated
+
+    @pytest.mark.parametrize("weight", [0.0, -1.0, float("nan"), float("inf")])
+    def test_manual_calibration_rejects_invalid_reference(self, weight):
+        bw = BodyWeightNormalizer()
+        with pytest.raises(ValueError):
+            bw.calibrate(weight)
+        assert not bw.is_calibrated
+
+
 # ---- CoPCalculator noise gate ----
 
 class TestCoPNoiseGate:
@@ -103,10 +145,16 @@ class TestCoPNoiseGate:
         # Total after gating = 0, below MIN_TOTAL
         assert s is None
 
-    def test_set_from_bodyweight(self):
+    @pytest.mark.parametrize("weight", [80.0, 100.0])
+    def test_small_legitimate_corner_load_is_preserved(self, weight):
         calc = CoPCalculator()
-        calc.set_noise_floor_from_bodyweight(80.0)
-        assert calc.noise_floor_kg == pytest.approx(4.0)  # 5% of 80
+        bw = BodyWeightNormalizer()
+        bw.calibrate(weight)
+        # A 2 kg corner load is genuine loading, even for a heavier golfer.
+        s = calc.compute(_reading(tl=2.0, tr=weight-2.0, bl=0.2, br=0.2))
+        assert calc.noise_floor_kg == CoPCalculator.DEFAULT_NOISE_FLOOR
+        assert s.left_kg == pytest.approx(2.0)
+        assert bw.normalize(s.total_kg) == pytest.approx(1.0)
 
     def test_noise_floor_setter_clamps(self):
         calc = CoPCalculator()

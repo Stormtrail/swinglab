@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Establish physical bodyweight from a stable window of address-phase loads;
+  clear incomplete windows on invalid readings and reset on golfer/connection
+  changes. Use the simulator's known reference load. Keep the per-sensor drift
+  floor and minimum total-load threshold independent of bodyweight.
+
 - Preserve invalid, low-load, and tare readings in live CSV and pre-roll with
   original timestamps, sensor readings, and explicit validity/reason columns.
   Replay retains their time slots without feeding invalid CoP to swing analysis.

@@ -155,7 +155,7 @@ class SwingCoachCollector(QObject):
         """Feed Nova launch monitor data when a shot is received."""
         self._nova_data = nova_values
 
-    def set_bodyweight(self, kg: float) -> None:
+    def set_bodyweight(self, kg: float | None) -> None:
         self._bodyweight_kg = kg
 
     def _start_collecting(self, timestamp: float) -> None:

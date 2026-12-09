@@ -47,14 +47,18 @@ class BodyWeightNormalizer:
     Based on Castro et al. 2015 and Amick et al. 2023 — forces should be
     expressed relative to body weight for meaningful comparison across golfers.
 
-    Call ``calibrate()`` to set BW from a quiet standing period, then
-    ``normalize()`` on each sample to get force as a fraction of BW.
+    Feed eligible quiet-standing loads or supply a known reference with
+    ``calibrate()``. Normalize force as a fraction of that reference.
     """
 
     QUIET_STANDING_SAMPLES = 60  # ~1 second at 60 Hz
+    MIN_STANDING_LOAD_KG = 30.0  # matches the address detection threshold
+    MAX_RELATIVE_RANGE = 0.05   # provisional stability criterion, pending hardware validation
+    MAX_SAMPLE_GAP_SECONDS = 0.1
 
     def __init__(self) -> None:
         self._samples: list[float] = []
+        self._last_sample_time: float | None = None
         self._bodyweight_kg: float = 0.0
         self._calibrated = False
 
@@ -66,28 +70,54 @@ class BodyWeightNormalizer:
     def is_calibrated(self) -> bool:
         return self._calibrated
 
-    def feed(self, total_kg: float) -> None:
-        """Feed a quiet-standing sample to build the baseline."""
+    def feed(self, total_kg: float, *, eligible: bool = True,
+             timestamp: float | None = None) -> None:
+        """Build a baseline from a consecutive window of stable standing loads."""
         if self._calibrated:
             return
+        if not eligible or not math.isfinite(total_kg) or total_kg < self.MIN_STANDING_LOAD_KG:
+            self.interrupt()
+            return
+        if timestamp is not None:
+            if not math.isfinite(timestamp):
+                self.interrupt()
+                return
+            if self._last_sample_time is not None:
+                gap = timestamp - self._last_sample_time
+                if not 0 < gap <= self.MAX_SAMPLE_GAP_SECONDS:
+                    self.interrupt()
+            self._last_sample_time = timestamp
         self._samples.append(total_kg)
-        if len(self._samples) >= self.QUIET_STANDING_SAMPLES:
-            self._bodyweight_kg = sum(self._samples) / len(self._samples)
-            self._calibrated = True
+        if len(self._samples) == self.QUIET_STANDING_SAMPLES:
+            mean = sum(self._samples) / len(self._samples)
+            if max(self._samples) - min(self._samples) <= self.MAX_RELATIVE_RANGE * mean:
+                self.calibrate(mean)
+            else:
+                # Slide the window so a step onto the board or a force
+                # transient cannot contaminate the accepted reference.
+                self._samples.pop(0)
+
+    def interrupt(self) -> None:
+        """Discard an unfinished standing window after a non-standing reading."""
+        self._samples.clear()
+        self._last_sample_time = None
 
     def calibrate(self, bodyweight_kg: float) -> None:
         """Manually set bodyweight (e.g. from user input or scale)."""
+        if not math.isfinite(bodyweight_kg) or bodyweight_kg <= 0:
+            raise ValueError("Bodyweight must be positive and finite")
         self._bodyweight_kg = bodyweight_kg
         self._calibrated = True
+        self.interrupt()
 
     def normalize(self, total_kg: float) -> float:
         """Return force as fraction of bodyweight (1.0 = 1 BW)."""
-        if not self._calibrated or self._bodyweight_kg <= 0:
+        if not self._calibrated or not math.isfinite(total_kg):
             return 0.0
         return total_kg / self._bodyweight_kg
 
     def reset(self) -> None:
-        self._samples.clear()
+        self.interrupt()
         self._bodyweight_kg = 0.0
         self._calibrated = False
 
@@ -154,8 +184,8 @@ class CoPCalculator:
     """Computes CoP and weight distribution from raw sensor readings.
 
     Noise gate: readings below ``noise_floor_kg`` are zeroed out per-sensor
-    before CoP computation. Based on Cleland et al. 2023 recommendation
-    of a 5% body-mass threshold to exclude sensor noise.
+    before CoP computation. This per-sensor drift gate is independent of
+    bodyweight, so it does not erase legitimately small corner loads.
 
     The default per-sensor noise floor (0.3 kg) filters residual drift after
     taring that would otherwise produce phantom 15-20% pressure readings on
@@ -179,10 +209,6 @@ class CoPCalculator:
     @noise_floor_kg.setter
     def noise_floor_kg(self, value: float) -> None:
         self._noise_floor = max(0.0, value)
-
-    def set_noise_floor_from_bodyweight(self, bodyweight_kg: float) -> None:
-        """Set noise floor to 5% of body weight (Cleland et al. 2023)."""
-        self._noise_floor = bodyweight_kg * 0.05
 
     def compute(self, reading: SensorReading) -> CoPSample | None:
         """Compute CoP, or return None for non-finite readings or insufficient load."""
