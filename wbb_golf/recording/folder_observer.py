@@ -6,6 +6,8 @@ import os
 
 from PySide6.QtCore import QObject, QTimer, Signal, QFileSystemWatcher
 
+from .synchronization import load_sync_metadata
+
 log = logging.getLogger("shanktuary.folder_observer")
 
 
@@ -24,7 +26,8 @@ class ReplayFolderObserver(QObject):
         super().__init__(parent)
         self._data_dir = data_dir
         self._known: set[str] = set()
-        self._pending: list[str] = []
+        self._pending: set[str] = set()
+        self._legacy_stats: dict[str, tuple[int, int]] = {}
 
         self._watcher = QFileSystemWatcher(self)
         self._debounce = QTimer(self)
@@ -57,6 +60,7 @@ class ReplayFolderObserver(QObject):
             self._watcher.removePath(self._data_dir)
         self._debounce.stop()
         self._pending.clear()
+        self._legacy_stats.clear()
         log.info("ReplayFolderObserver stopped")
 
     @property
@@ -76,15 +80,43 @@ class ReplayFolderObserver(QObject):
         current = self._scan()
         new_files = sorted(current - self._known)
         if new_files:
-            self._pending = new_files
+            self._pending.update(new_files)
             # Restart debounce so we wait for the recorder to finish flushing
             self._debounce.start(self.DEBOUNCE_MS)
         self._known = current
 
     def _emit_pending(self) -> None:
         """Emit *new_recording* for each file discovered after the debounce."""
-        for path in self._pending:
-            if os.path.isfile(path) and os.path.getsize(path) > 0:
-                log.info("New recording detected: %s", path)
+        if not self._active:
+            return
+        for path in sorted(self._pending):
+            try:
+                stat = os.stat(path)
+            except OSError:
+                self._pending.discard(path)
+                self._legacy_stats.pop(path, None)
+                continue
+            try:
+                metadata = load_sync_metadata(path)
+            except (OSError, ValueError):
+                continue
+            if metadata is not None:
+                if metadata.get("stop_monotonic_s") is None:
+                    continue
+                ready = metadata.get("sample_count", 0) > 0
+                self._pending.discard(path)
+            else:
+                # Legacy captures have no completion marker. Require unchanged
+                # size and modification time across two debounce observations.
+                signature = (stat.st_size, stat.st_mtime_ns)
+                ready = stat.st_size > 0 and self._legacy_stats.get(path) == signature
+                if ready:
+                    self._pending.discard(path)
+                else:
+                    self._legacy_stats[path] = signature
+            if ready:
+                self._legacy_stats.pop(path, None)
+                log.info("Completed recording detected: %s", path)
                 self.new_recording.emit(path)
-        self._pending.clear()
+        if self._pending:
+            self._debounce.start(self.DEBOUNCE_MS)

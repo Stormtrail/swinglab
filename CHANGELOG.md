@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Share capture initialization/finalization and calibration resets across
+  manual/automatic capture and board selection. Publish completed sidecars
+  after companion files close; auto-replay waits for them, with a stable-file
+  fallback for legacy captures.
+
 - Analyze every acquired and replayed valid reading in acquisition order;
   record each compression/impact result on its own sample and render once
   per UI tick. Break velocity and pending standing windows on invalid data;

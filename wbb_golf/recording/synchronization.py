@@ -47,6 +47,8 @@ class RecordingSyncMetadata:
     valid_sample_count: int = 0
     events: list[dict] = field(default_factory=list)
     videos: dict[str, dict] = field(default_factory=dict)
+    capture_context: dict = field(default_factory=dict)
+    companion_errors: list[str] = field(default_factory=list)
 
     def add_sample(self, timestamp: float, valid: bool) -> None:
         if self.first_sample_monotonic_s is None:

@@ -318,7 +318,7 @@ class MainWindow(QMainWindow):
             f" border-radius: 6px;"
         )
 
-    def _start_backend(self, backend: BoardBackend) -> None:
+    def _start_backend(self, backend: BoardBackend, kind: str | None = None) -> None:
         if self._playback:
             self._playback.stop()
             self._playback = None
@@ -332,23 +332,17 @@ class MainWindow(QMainWindow):
             backend.orientation = self._orientation
         self._backend.open()
         self._viz_tabs.clear_all()
-        self._swing_detector.reset()
-        self._velocity_calc.reset()
-        self._compression_calc.reset()
-        self._torque_calc.reset()
-
+        self._reset_measurements()
         is_simulator = isinstance(backend, SimulatorBackend)
-        # Auto-tare removes physical sensor offsets (SHA-36). The simulator
-        # already emits golfer load, so subtracting its startup samples erases it.
+        # All new connections get independent tare state.
         self._auto_tare_pending = not is_simulator
         self._tare_offsets = None
-        if is_simulator:
-            # Discard any unfinished tare from the previous physical board.
-            self._tare_collecting = False
-            self._tare_samples = []
-        self._reset_bodyweight()
+        self._tare_collecting = False
+        self._tare_samples = []
+        if self._cop_preroll is not None:
+            self._cop_preroll.clear()
 
-        kind = "Simulator" if is_simulator else "Board"
+        kind = kind or ("Simulator" if is_simulator else "Board")
         self._controls.set_status(f"{kind} active", "#00cc66")
 
         if not self._timer.isActive():
@@ -373,27 +367,16 @@ class MainWindow(QMainWindow):
         dlg = BoardAssignDialog(board_a, board_b, parent=self)
         if dlg.exec() == BoardAssignDialog.Accepted:
             backend = DualWbbBackend(dlg.left_backend, dlg.right_backend)
-            if self._backend and self._backend.is_open:
-                self._backend.close()
-            self._backend = backend
-            self._viz_tabs.clear_all()
-            self._swing_detector.reset()
-            self._velocity_calc.reset()
-            self._compression_calc.reset()
-            self._torque_calc.reset()
-            # Reset auto-tare for new connection (SHA-36)
-            self._auto_tare_pending = True
-            self._tare_offsets = None
-            self._reset_bodyweight()
-            self._controls.set_status("Dual WBB active", "#00cc66")
-            if not self._timer.isActive():
-                self._timer.start(self.UPDATE_INTERVAL_MS)
+            self._start_backend(backend, "Dual WBB")
         else:
             board_a.close()
             board_b.close()
             self._controls.set_status("Board assignment cancelled", "orange")
 
     def _on_connect(self) -> None:
+        if self._recorder is not None:
+            self._controls.set_status("Stop recording before changing boards", "orange")
+            return
         log.info("Connect requested — scanning for boards")
         try:
             # Try DIY force plate first (ESP32 serial)
@@ -458,27 +441,86 @@ class MainWindow(QMainWindow):
         """User clicked Start Recording inside the recording view."""
         if self._recorder is not None:
             return  # Already recording
-        self._recorder = SwingRecorder()
-        self._recorder.start()
+        try:
+            self._begin_capture("manual")
+        except Exception as exc:
+            log.exception("Could not start manual capture")
+            self._finish_capture()
+            self._controls.set_status(f"Recording failed: {exc}", "#cc3333")
+            return
         self._controls.set_status("Recording...", "#cc3333")
-        # Update the recording view button state
         rv = self._viz_tabs.recording_view
         if rv is not None:
             rv.set_recording_state(True)
-        # Start frame buffering for review
+
+    def _begin_capture(self, mode: str, cop_preroll=(), frame_preroll=None) -> None:
+        recorder = SwingRecorder()
+        recorder.start(capture_mode=mode)
+        self._recorder = recorder
+        recorder.set_capture_context(
+            backend=type(self._backend).__name__ if self._backend is not None else None,
+            load_units="kg", orientation=self._orientation.value,
+            bodyweight_kg=self._bw_norm.bodyweight_kg if self._bw_norm.is_calibrated else None,
+            sensor_noise_floor_kg=self._cop_calc.noise_floor_kg,
+        )
+        frame_preroll = frame_preroll or {}
+        for buffered in cop_preroll:
+            recorder.write(buffered.sample, compression=buffered.compression,
+                           torque=buffered.torque, impact_detected=buffered.impact_detected)
         self._viz_tabs.start_frame_buffering()
-        # Start video recording for all active cameras
-        if self._camera_mgr and _CAMERA_AVAILABLE:
-            tag = self._recorder.timestamp_tag
-            if tag:
-                for cam_id, slot in self._camera_mgr.slots.items():
-                    if slot.thread is not None:
-                        fps = self._camera_mgr.get_fps(cam_id)
-                        rec = VideoRecorder(get_data_dir(), fps=fps)
-                        suffix = f"_{cam_id}" if len(self._camera_mgr.slots) > 1 else ""
-                        video_path = rec.start(tag + suffix)
-                        self._recorder.register_video(cam_id, video_path)
-                        self._video_recorders[cam_id] = rec
+        if frame_preroll:
+            self._viz_tabs.inject_preroll_into_buffers(frame_preroll)
+        if self._camera_mgr and _CAMERA_AVAILABLE and recorder.timestamp_tag:
+            for cam_id, slot in self._camera_mgr.slots.items():
+                if slot.thread is None:
+                    continue
+                try:
+                    video = VideoRecorder(get_data_dir(), fps=self._camera_mgr.get_fps(cam_id))
+                    suffix = f"_{cam_id}" if len(self._camera_mgr.slots) > 1 else ""
+                    video_path = video.start(recorder.timestamp_tag + suffix)
+                    self._video_recorders[cam_id] = video
+                    recorder.register_video(cam_id, video_path)
+                    for frame in frame_preroll.get(cam_id, []):
+                        video.write(frame.image)
+                        recorder.add_video_frame(cam_id, frame.timestamp)
+                except Exception:
+                    recorder.note_companion_error(f"camera_start:{cam_id}")
+                    log.exception("Could not initialize camera recording %s", cam_id)
+
+    def _finish_capture(self):
+        # Close video and shot companions before publishing the force sidecar's
+        # final completion marker. All stop paths share this ordering.
+        if self._auto_capture_timer is not None:
+            self._auto_capture_timer.stop()
+            self._auto_capture_timer = None
+        self._auto_capture_active = False
+        recorder = self._recorder
+        vid_count = 0
+        for camera_id, video in self._video_recorders.items():
+            try:
+                video.stop()
+                vid_count += 1
+            except Exception:
+                if recorder is not None:
+                    recorder.note_companion_error(f"camera_stop:{camera_id}")
+                log.exception("Could not finalize camera recording %s", camera_id)
+        self._video_recorders.clear()
+        shots_path = None
+        if self._shot_recorder is not None:
+            try:
+                shots_path = self._shot_recorder.stop()
+            except Exception:
+                if recorder is not None:
+                    recorder.note_companion_error("shot_stop")
+                log.exception("Could not finalize shot recording")
+        self._shot_recorder = None
+        if recorder is None:
+            return None, None, vid_count, shots_path
+        try:
+            path = recorder.stop()
+        finally:
+            self._recorder = None
+        return path, recorder.timestamp_tag, vid_count, shots_path
 
     def _on_exit_setup(self) -> None:
         """User clicked Exit in recording studio without recording."""
@@ -491,18 +533,7 @@ class MainWindow(QMainWindow):
 
     def _on_stop_record(self) -> None:
         if self._recorder:
-            path = self._recorder.stop()
-            ts_tag = self._recorder.timestamp_tag
-            self._recorder = None
-            vid_count = 0
-            for rec in self._video_recorders.values():
-                rec.stop()
-                vid_count += 1
-            self._video_recorders.clear()
-            shots_path = None
-            if self._shot_recorder:
-                shots_path = self._shot_recorder.stop()
-                self._shot_recorder = None
+            path, ts_tag, vid_count, shots_path = self._finish_capture()
 
             # Update recording view button state
             rv = self._viz_tabs.recording_view
@@ -589,9 +620,10 @@ class MainWindow(QMainWindow):
             else:
                 self._controls.set_status(message, "orange")
             return
+        self._auto_tare_pending = False
         self._tare_collecting = True
         self._tare_samples = []
-        self._reset_bodyweight()
+        self._reset_measurements()
         self._controls.set_status("Taring... step off the boards", "#cccc00")
 
     # ---- Auto-update ----
@@ -694,14 +726,10 @@ class MainWindow(QMainWindow):
             self._controls.set_status("Empty recording", "#cc3333")
             return
 
-        self._reset_bodyweight()
+        self._reset_measurements()
         self._playback = PlaybackController(samples)
         self._playback.start()
         self._viz_tabs.clear_all()
-        self._swing_detector.reset()
-        self._velocity_calc.reset()
-        self._compression_calc.reset()
-        self._torque_calc.reset()
         self._controls.set_status(f"Playing: {os.path.basename(path)}", "#cccc00")
 
         # Check for companion video file(s) — multi-camera aware
@@ -1583,6 +1611,15 @@ class MainWindow(QMainWindow):
             self._apply_profile(profile)
             self._refresh_profile_ui()
 
+    def _reset_measurements(self) -> None:
+        self._swing_detector.reset()
+        self._velocity_calc.reset()
+        self._compression_calc.reset()
+        self._torque_calc.reset()
+        self._cop_stability.reset()
+        self._stance_calib.reset()
+        self._reset_bodyweight()
+
     def _reset_bodyweight(self) -> None:
         """Clear the previous golfer or connection's normalization reference."""
         self._bw_norm.reset()
@@ -1596,7 +1633,7 @@ class MainWindow(QMainWindow):
         """Push profile settings into the analyzer and collector."""
         if self._bw_profile_id != profile.id:
             self._bw_profile_id = profile.id
-            self._reset_bodyweight()
+            self._reset_measurements()
         self._coach_analyzer.gender = profile.gender
         self._coach_analyzer.handicap = profile.handicap
         self._coach_collector.active_club = profile.active_club
@@ -1811,37 +1848,16 @@ class MainWindow(QMainWindow):
         # 2. Snapshot camera frame pre-roll
         frame_preroll = self._viz_tabs.snapshot_preroll()
 
-        # 3. Create SwingRecorder and write pre-roll CoP data
-        self._recorder = SwingRecorder()
-        self._recorder.start(capture_mode="auto")
+        try:
+            self._begin_capture("auto", cop_preroll, frame_preroll)
+        except Exception as exc:
+            log.exception("Could not start automatic capture")
+            self._finish_capture()
+            self._controls.set_status(f"Recording failed: {exc}", "#cc3333")
+            return
         self._recorder.add_event("trigger", source, timestamp)
-        # Tag the shot that triggered this auto-capture for replay
         if self._recorder.timestamp_tag:
             self._viz_tabs.tag_last_nova_shot(self._recorder.timestamp_tag)
-        for bs in cop_preroll:
-            self._recorder.write(bs.sample, compression=bs.compression,
-                                 torque=bs.torque, impact_detected=bs.impact_detected)
-
-        # 4. Start frame buffering and inject pre-roll frames
-        self._viz_tabs.start_frame_buffering()
-        self._viz_tabs.inject_preroll_into_buffers(frame_preroll)
-
-        # 5. Start video recording for all active cameras, write pre-roll frames
-        if self._camera_mgr and _CAMERA_AVAILABLE:
-            tag = self._recorder.timestamp_tag
-            if tag:
-                for cam_id, slot in self._camera_mgr.slots.items():
-                    if slot.thread is not None:
-                        fps = self._camera_mgr.get_fps(cam_id)
-                        rec = VideoRecorder(get_data_dir(), fps=fps)
-                        suffix = f"_{cam_id}" if len(self._camera_mgr.slots) > 1 else ""
-                        video_path = rec.start(tag + suffix)
-                        self._recorder.register_video(cam_id, video_path)
-                        # Write pre-roll frames to video with their captured timestamps.
-                        for f in frame_preroll.get(cam_id, []):
-                            rec.write(f.image)
-                            self._recorder.add_video_frame(cam_id, f.timestamp)
-                        self._video_recorders[cam_id] = rec
 
         # 6. Update UI
         rv = self._viz_tabs.recording_view
@@ -1859,7 +1875,9 @@ class MainWindow(QMainWindow):
     def _on_auto_capture_complete(self) -> None:
         """Auto-capture timer fired — stop recording and enter review."""
         self._auto_capture_active = False
-        self._auto_capture_timer = None
+        if self._auto_capture_timer is not None:
+            self._auto_capture_timer.stop()
+            self._auto_capture_timer = None
         rv = self._viz_tabs.recording_view
         if rv is not None:
             rv.set_auto_capture_state(False)
@@ -1874,18 +1892,7 @@ class MainWindow(QMainWindow):
     def _on_stop_record_quiet(self) -> None:
         """Save recording without entering review mode (dashboard auto-trigger)."""
         if self._recorder:
-            path = self._recorder.stop()
-            ts_tag = self._recorder.timestamp_tag
-            self._recorder = None
-            vid_count = 0
-            for rec in self._video_recorders.values():
-                rec.stop()
-                vid_count += 1
-            self._video_recorders.clear()
-            shots_path = None
-            if self._shot_recorder:
-                shots_path = self._shot_recorder.stop()
-                self._shot_recorder = None
+            path, ts_tag, vid_count, shots_path = self._finish_capture()
             # Save Kinovea exports before discarding buffers
             buffers = self._viz_tabs.stop_frame_buffering()
             self._save_kinovea_exports(buffers, ts_tag)
@@ -1926,9 +1933,6 @@ class MainWindow(QMainWindow):
         if self._camera_mgr is not None:
             self._camera_mgr.stop_all()
             self._camera_mgr = None
-        for rec in self._video_recorders.values():
-            rec.stop()
-        self._video_recorders.clear()
         if self._video_reader is not None:
             self._video_reader.release()
             self._video_reader = None
@@ -1941,11 +1945,7 @@ class MainWindow(QMainWindow):
         if self._nova_thread is not None:
             self._nova_thread.stop()
             self._nova_thread = None
-        if self._shot_recorder is not None:
-            self._shot_recorder.stop()
-            self._shot_recorder = None
-        if self._recorder:
-            self._recorder.stop()
+        self._finish_capture()
         if self._backend and self._backend.is_open:
             self._backend.close()
         if self._obs is not None:

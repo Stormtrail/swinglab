@@ -131,3 +131,28 @@ class TestReplayFolderObserver:
             time.sleep(0.05)
 
         assert received == []
+
+
+def test_new_capture_emits_only_after_finalized(qapp, data_dir):
+    from wbb_golf.board.base import SensorReading
+    from wbb_golf.processing.cop import CoPCalculator
+    from wbb_golf.recording.recorder import SwingRecorder
+
+    obs = ReplayFolderObserver(data_dir)
+    received = []
+    obs.new_recording.connect(received.append)
+    obs.start()
+    recorder = SwingRecorder(data_dir)
+    path = recorder.start()
+    recorder.write(CoPCalculator().compute(SensorReading(20,20,20,20,1)))
+    recorder._file.flush()
+    obs._on_dir_changed(data_dir)
+    obs._emit_pending()
+    obs._emit_pending()
+    assert received == []
+    recorder.stop()
+    obs._emit_pending()
+    assert received == [path]
+    obs._emit_pending()
+    assert received == [path]
+    obs.stop()

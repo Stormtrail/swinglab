@@ -264,3 +264,44 @@ def test_batch_size_does_not_change_analysis_results(make_window, clock):
     for a, b in zip(single, batched):
         for name in ("total_kg", "compression_ratio", "compression_angle_deg", "torque_nm"):
             assert a[name] == b[name]
+
+
+def test_reconnect_and_manual_tare_discard_previous_offsets(make_window, clock):
+    first = QueueBoard()
+    window = make_window(first)
+    first.readings.extend(SensorReading(1,1,1,1,100+i*.01) for i in range(10))
+    window._tick()
+    assert len(window._tare_samples) == 10
+    second = QueueBoard()
+    window._start_backend(second)
+    window._timer.stop()
+    assert window._auto_tare_pending and not window._tare_samples
+    window._on_tare()
+    assert not window._auto_tare_pending
+    second.readings.extend(SensorReading(2,2,2,2,101+i*.01) for i in range(50))
+    for _ in range(5):
+        window._tick()
+    assert window._tare_offsets.top_left == 2
+    assert not window._tare_collecting and not window._auto_tare_pending
+
+
+def test_auto_capture_uses_shared_finalization_and_preroll(make_window, clock):
+    window = make_window(SimulatorBackend())
+    window._start_preroll()
+    clock[0] += 0.05
+    window._tick()
+    window._on_audio_trigger(clock[0])
+    recorder = window._recorder
+    path = recorder._path
+    assert load_sync_metadata(path)["stop_monotonic_s"] is None
+    clock[0] += 0.05
+    window._tick()
+    window._on_auto_capture_complete()
+    metadata = load_sync_metadata(path)
+    assert metadata["stop_monotonic_s"] is not None
+    assert metadata["sample_count"] == 11
+    assert metadata["capture_context"]["backend"] == "SimulatorBackend"
+    assert metadata["capture_context"]["bodyweight_kg"] == 80
+    assert metadata["events"][0]["source"] == "audio_threshold"
+    assert window._recorder is None
+    assert window._cop_preroll is not None

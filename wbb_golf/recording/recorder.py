@@ -58,6 +58,8 @@ class SwingRecorder:
 
     def start(self, capture_mode: str = "manual") -> str:
         """Open a new CSV file and return its path."""
+        if self._file is not None:
+            raise RuntimeError("Recording already active")
         os.makedirs(self._data_dir, exist_ok=True)
         ts = time.strftime("%Y%m%d_%H%M%S")
         # Use exclusive creation so two captures in one second cannot
@@ -73,10 +75,15 @@ class SwingRecorder:
                 suffix += 1
         self._timestamp_tag = tag
         self._path = path
-        self._writer = csv.writer(self._file)
-        self._writer.writerow(COLUMNS)
-        self._sync = RecordingSyncMetadata(tag, capture_mode, ClockAnchor.capture())
-        self._sync.save(path)
+        try:
+            self._writer = csv.writer(self._file)
+            self._writer.writerow(COLUMNS)
+            self._sync = RecordingSyncMetadata(tag, capture_mode, ClockAnchor.capture())
+            self._sync.save(path)
+        except Exception:
+            self._file.close()
+            self._file = self._writer = None
+            raise
         return path
 
     def write(self, sample: CoPSample | InvalidCoPSample,
@@ -136,6 +143,14 @@ class SwingRecorder:
                   external_id: str | None = None) -> None:
         if self._writer is not None and self._sync is not None:
             self._sync.add_event(kind, source, timestamp, external_id)
+
+    def set_capture_context(self, **context) -> None:
+        if self._sync is not None:
+            self._sync.capture_context.update(context)
+
+    def note_companion_error(self, message: str) -> None:
+        if self._sync is not None:
+            self._sync.companion_errors.append(message)
 
     def register_video(self, camera_id: str, path: str) -> None:
         if self._sync is not None:

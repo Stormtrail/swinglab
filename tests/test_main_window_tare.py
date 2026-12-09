@@ -36,11 +36,14 @@ def window():
         _controls=Mock(),
         _timer=Mock(),
         _coach_collector=Mock(),
+        _cop_stability=Mock(),
+        _stance_calib=Mock(),
         _tare_collecting=False,
         _tare_samples=[],
         _cop_calc=Mock(**{"compute.return_value": None}),
     )
     window._reset_bodyweight = lambda: MainWindow._reset_bodyweight(window)
+    window._reset_measurements = lambda: MainWindow._reset_measurements(window)
     return window
 
 
