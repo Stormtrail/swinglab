@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import sys
 from dataclasses import dataclass
 
@@ -58,7 +59,11 @@ class TestSkeletonJointIndices:
 
 
 # Widget tests (require a display / QApplication)
-_DISPLAY_AVAILABLE = "DISPLAY" in __import__("os").environ or sys.platform == "darwin"
+# Windows and Qt offscreen both support these widget-only tests without X11.
+_DISPLAY_AVAILABLE = (
+    "DISPLAY" in os.environ or sys.platform in ("win32", "darwin")
+    or os.environ.get("QT_QPA_PLATFORM") == "offscreen"
+)
 
 
 @pytest.fixture

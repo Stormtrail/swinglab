@@ -50,11 +50,32 @@ def test_camera_settings_dialog_is_resizable(qapp):
     assert dlg.isSizeGripEnabled()
 
 
-def test_coach_settings_dialog_is_resizable(qapp):
+def test_coach_settings_dialog_is_resizable(qapp, monkeypatch):
+    from wbb_golf.coach.analyzer import SwingAnalyzer
+    from wbb_golf.coach.profiles import PlayerProfile, ProfileStore
     from wbb_golf.ui.coach_settings_dialog import CoachSettingsDialog
-    pytest.skip("CoachSettingsDialog requires analyzer and profile_store mocking")
+
+    monkeypatch.setattr(ProfileStore, "_load", lambda self: self._profiles.append(PlayerProfile()))
+    dlg = CoachSettingsDialog(SwingAnalyzer(), ProfileStore())
+    try:
+        assert dlg.isSizeGripEnabled()
+        assert dlg.maximumWidth() > dlg.minimumWidth()
+        assert dlg.maximumHeight() > dlg.minimumHeight()
+    finally:
+        dlg.close()
 
 
-def test_obs_settings_dialog_is_resizable(qapp):
+def test_obs_settings_dialog_is_resizable(qapp, monkeypatch):
+    from wbb_golf.obs import server
     from wbb_golf.ui.obs_settings_dialog import OBSSettingsDialog
-    pytest.skip("OBSSettingsDialog requires OBSOverlayServer mocking")
+
+    monkeypatch.setattr(server, "_load_layout", lambda: None)
+    obs = server.OBSOverlayServer()
+    dlg = OBSSettingsDialog(obs)
+    try:
+        assert dlg.isSizeGripEnabled()
+        assert dlg.maximumWidth() > dlg.minimumWidth()
+        assert dlg.maximumHeight() > dlg.minimumHeight()
+        assert not obs.is_running
+    finally:
+        dlg.close()

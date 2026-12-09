@@ -1,0 +1,239 @@
+"""End-to-end regression coverage with actual Qt widgets and simulated inputs."""
+
+import csv
+import os
+from collections import deque
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import QThreadPool, QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox
+from wbb_golf.board.base import BoardBackend, SensorReading
+from wbb_golf.board.simulator import SimulatorBackend
+from wbb_golf.coach import llm_coach
+from wbb_golf.coach.profiles import PlayerProfile, ProfileStore
+from wbb_golf.launch_monitor.trackman_association import build_report
+from wbb_golf.processing.cop import CoPCalculator, InvalidCoPSample
+from wbb_golf.recording.loader import load_recording
+from wbb_golf.recording.recorder import SwingRecorder
+from wbb_golf.recording.synchronization import load_sync_metadata
+from wbb_golf.ui import dashboard_container, main_window, settings_config
+from wbb_golf.updater import UpdateChecker
+
+
+@pytest.fixture
+def qt_app():
+    app = QApplication.instance() or QApplication([])
+    return app
+
+
+@pytest.fixture
+def make_window(qt_app, monkeypatch, tmp_path):
+    # Isolate persisted settings and external integrations; use real widgets,
+    # analysis, timer callbacks, CSV capture, and playback.
+    settings = settings_config.AppSettings(first_launch_done=True).model_dump()
+    monkeypatch.setattr(settings_config, "load_settings", lambda: settings)
+    monkeypatch.setattr(ProfileStore, "_load", lambda self: self._profiles.append(PlayerProfile()))
+    monkeypatch.setattr(main_window, "_OBS_AVAILABLE", False)
+    monkeypatch.setattr(UpdateChecker, "check_async", lambda *args: None)
+    monkeypatch.setattr(llm_coach, "_load_config", lambda: {})
+    monkeypatch.setattr(dashboard_container, "load_dashboard_layout", lambda: None)
+    monkeypatch.setattr(dashboard_container, "save_dashboard_layout", lambda *args: None)
+    monkeypatch.setattr(main_window, "SwingRecorder", lambda: SwingRecorder(str(tmp_path)))
+    windows = []
+
+    def create(backend=None):
+        window = main_window.MainWindow(backend=backend)
+        window._timer.stop()
+        windows.append(window)
+        return window
+
+    yield create
+    QThreadPool.globalInstance().waitForDone(5000)
+    for window in windows:
+        window.close()
+        window.deleteLater()
+    qt_app.processEvents()
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr("wbb_golf.board.simulator.time.monotonic", lambda: now[0])
+    return now
+
+
+def test_simulator_tare_is_visible_in_real_settings_dialog(make_window, qt_app, monkeypatch):
+    window = make_window(SimulatorBackend())
+    messages = []
+    monkeypatch.setattr(QMessageBox, "information",
+                        lambda parent, title, message: messages.append(message))
+
+    def click_tare():
+        settings = qt_app.activeModalWidget()
+        if settings is not None:
+            try:
+                if settings.windowTitle() == "Settings":
+                    settings._tare_btn.click()
+            finally:
+                settings.accept()
+
+    QTimer.singleShot(0, click_tare)
+    window._controls._settings_btn.click()
+    assert messages == ["Tare is only available for physical boards."]
+    assert not window._tare_collecting
+    assert window._bw_norm.bodyweight_kg == 80
+
+
+def test_simulator_recording_replay_and_offline_association(make_window, clock, tmp_path):
+    window = make_window(SimulatorBackend(100, "driver"))
+    assert window._bw_norm.bodyweight_kg == 100
+    assert not window._auto_tare_pending
+
+    window._on_record()
+    window._on_start_recording()
+    recorder = window._recorder
+    for index in range(1, 565):
+        clock[0] = 100 + 0.016 * index
+        window._tick()
+    window._on_stop_record()
+    recording_path = recorder.stop()
+
+    metadata = load_sync_metadata(recording_path)
+    with open(recording_path, newline="") as source:
+        rows = list(csv.DictReader(source))
+    timestamps = [float(row["timestamp"]) for row in rows]
+    assert len(rows) == metadata["sample_count"] == metadata["valid_sample_count"]
+    assert len(rows) >= 900
+    assert [b-a for a, b in zip(timestamps, timestamps[1:])] == pytest.approx([0.01] * (len(rows)-1))
+    assert min(float(row["total_kg"]) for row in rows) == 80.0
+    assert max(float(row["total_kg"]) for row in rows) == 165.0
+    assert all(row["cop_valid"] == "1" for row in rows)
+    assert len([row for row in rows if row["compression_ratio"]]) >= 2
+    impacts = [event for event in metadata["events"] if event["kind"] == "impact"]
+    assert len(impacts) >= 2
+    assert all(event["source"] == "pressure_phase_estimate" for event in impacts)
+
+    shots = tmp_path / "synthetic_shots.csv"
+    with shots.open("w", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(["shot_id", "shot_utc", "ball_speed_mph"])
+        writer.writerows((f"test-{i}", event["utc"], "145") for i, event in enumerate(impacts))
+    report = build_report(shots, tmp_path, tolerance_seconds=0.02)
+    assert report["counts"] == {"matched": len(impacts), "ambiguous": 0, "unmatched": 0}
+
+    window._start_playback(recording_path)
+    window._timer.stop()
+    playback = window._playback
+    origin = clock[0]
+    duration = timestamps[-1] - timestamps[0]
+    for index in range(int((duration + 0.1) / 0.016) + 1):
+        clock[0] = origin + index * 0.016
+        window._tick()
+    assert playback.finished
+    assert window._playback is None
+
+
+class QueueBoard(BoardBackend):
+    """Scripted stand-in for one physical board, with no hardware access."""
+
+    def __init__(self):
+        self.readings = deque()
+        self.running = False
+
+    def open(self):
+        self.running = True
+
+    def close(self):
+        self.running = False
+
+    @property
+    def is_open(self):
+        return self.running
+
+    def read(self):
+        return self.readings.popleft() if self.readings else None
+
+
+def test_physical_like_tare_quiet_calibration_and_invalid_rows(make_window, clock):
+    backend = QueueBoard()
+    window = make_window(backend)
+    window._on_record()
+    window._on_start_recording()
+    recorder = window._recorder
+
+    def feed(load, count):
+        for _ in range(count):
+            clock[0] += 0.016
+            backend.readings.append(SensorReading(load, load, load, load, clock[0]))
+            window._tick()
+
+    feed(0.5, 50)
+    assert not window._tare_collecting
+    assert window._tare_offsets.top_left == pytest.approx(0.5)
+    assert not window._bw_norm.is_calibrated
+    feed(25.5, 59)
+    feed(0.5, 1)
+    feed(25.5, 59)
+    assert not window._bw_norm.is_calibrated
+    feed(25.5, 1)
+    assert window._bw_norm.bodyweight_kg == pytest.approx(100.0)
+    assert window._cop_calc.noise_floor_kg == CoPCalculator.DEFAULT_NOISE_FLOOR
+
+    window._on_tare()
+    assert not window._bw_norm.is_calibrated
+    assert window._tare_collecting
+    feed(0.5, 50)
+    window._on_stop_record()
+    readings = load_recording(recorder.stop())
+    reasons = [sample.reason for sample in readings if isinstance(sample, InvalidCoPSample)]
+    assert len(readings) == 50 + 59 + 1 + 60 + 50
+    assert reasons.count("tare") == 100
+    assert reasons.count("cop_unavailable") == 1
+
+
+def test_real_video_review_uses_capture_time_and_valid_force_rows(make_window, tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    import numpy as np
+    from wbb_golf.camera.video_recorder import VideoRecorder
+
+    recorder = SwingRecorder(str(tmp_path))
+    path = recorder.start()
+    calc = CoPCalculator()
+    for timestamp, load in ((10.0, 20), (10.04, 0), (10.10, 25), (10.16, 30)):
+        raw = SensorReading(load, load, load, load, timestamp)
+        sample = calc.compute(raw)
+        recorder.write(sample if sample is not None else InvalidCoPSample(raw, "cop_unavailable"))
+
+    for camera_id, stamps in {"cam_0": [10.0, 10.04, 10.10, 10.16],
+                              "cam_1": [10.01, 10.10, 10.15]}.items():
+        video = VideoRecorder(str(tmp_path), fps=25.0)
+        video_path = video.start(recorder.timestamp_tag + "_" + camera_id)
+        recorder.register_video(camera_id, video_path)
+        for index, timestamp in enumerate(stamps):
+            video.write(np.full((48, 64, 3), 30 * index, dtype=np.uint8))
+            recorder.add_video_frame(camera_id, timestamp)
+        video.stop()
+        cap = cv2.VideoCapture(video_path)
+        try:
+            assert cap.isOpened()
+            assert int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) == len(stamps)
+        finally:
+            cap.release()
+    recorder.stop()
+
+    window = make_window()
+    window._start_playback(path)
+    window._timer.stop()
+    ctrl = window._review_ctrl
+    assert ctrl.total_frames == 4
+    ctrl.seek(1)
+    assert ctrl.current_timestamp == pytest.approx(10.04)
+    assert window._force_sample_for_frame(1, 4) is None
+    ctrl.seek(2)
+    assert ctrl.current_timestamp == pytest.approx(10.10)
+    assert window._force_sample_for_frame(2, 4).total_kg == 100
+    assert ctrl._file_next_frame["cam_1"] == 2
+    window._exit_review()
