@@ -178,3 +178,71 @@ def test_cli_writes_report_without_overwriting(recordings, tmp_path):
     assert source.read_bytes() == source_data
     assert first.read_bytes() == csv_data
     assert sync_metadata_path(first).read_bytes() == meta_data
+
+
+def test_association_dialog_maps_and_reviews_shots(recordings, tmp_path, monkeypatch):
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QFileDialog
+    from wbb_golf.ui.trackman_association_dialog import TrackmanAssociationDialog
+
+    app = QApplication.instance() or QApplication([])
+    directory, matched_recording, *_ = recordings
+    source = write_shots(tmp_path / "ui_shots.csv", [
+        ("a", "2026-12-09T18:00:02Z", "145"),
+        ("b", "2026-12-09T18:00:06Z", "150"),
+        ("c", "2026-12-09T18:00:06.1Z", "151"),
+        ("d", "2026-12-09T18:00:30Z", "152"),
+    ], headers=("Shot ID", "Time", "Speed"))
+    dialog = TrackmanAssociationDialog()
+    dialog._recordings_dir.setText(str(directory))
+    dialog.load_shot_file(str(source))
+    assert not dialog._associate_btn.isEnabled()
+    dialog._id_column.setCurrentIndex(dialog._id_column.findData("Shot ID"))
+    dialog._time_column.setCurrentIndex(dialog._time_column.findData("Time"))
+    assert dialog._associate_btn.isEnabled()
+    dialog._associate()
+    assert dialog._report["counts"] == {"matched": 1, "ambiguous": 2, "unmatched": 1}
+    assert dialog._table.rowCount() == 4
+    dialog._table.selectRow(1)
+    assert not dialog._open_btn.isEnabled()
+    assert "Candidate events:" in dialog._details.toPlainText()
+    dialog._table.selectRow(3)
+    assert not dialog._open_btn.isEnabled()
+    dialog._table.selectRow(0)
+    assert dialog._open_btn.isEnabled()
+    assert "Speed: 145" in dialog._details.toPlainText()
+    output = tmp_path / "ui_report.json"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(output), ""))
+    dialog._save()
+    assert json.loads(output.read_text(encoding="utf-8"))["counts"]["matched"] == 1
+    before = output.read_bytes()
+    dialog._save()
+    assert output.read_bytes() == before
+    dialog._open_selected()
+    assert dialog.selected_csv_path == str(matched_recording)
+    dialog.close()
+
+
+def test_association_controls_invalidate_old_matches(recordings, tmp_path):
+    import os
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+    from wbb_golf.ui.trackman_association_dialog import TrackmanAssociationDialog
+
+    app = QApplication.instance() or QApplication([])
+    directory, *_ = recordings
+    source = write_shots(tmp_path / "mapped.csv", [
+        ("a", "2026-12-09T18:00:02Z", "145"),
+    ])
+    dialog = TrackmanAssociationDialog()
+    dialog._recordings_dir.setText(str(directory))
+    dialog.load_shot_file(str(source))
+    dialog._associate()
+    assert dialog._open_btn.isEnabled()
+    dialog._offset.setValue(3.0)
+    assert dialog._report is None
+    assert not dialog._save_btn.isEnabled()
+    assert not dialog._open_btn.isEnabled()
+    assert dialog._table.rowCount() == 0
+    dialog.close()

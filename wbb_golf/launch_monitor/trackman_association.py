@@ -217,6 +217,13 @@ def build_report(shots_path: str | Path, recordings_dir: str | Path, *,
     }
 
 
+def write_association_report(report: dict, path: str | Path) -> None:
+    """Write a new report without overwriting original data or prior results."""
+    payload = json.dumps(report, indent=2, allow_nan=False)
+    with Path(path).open("x", encoding="utf-8") as output:
+        output.write(payload + "\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Associate normalized Trackman shot CSV with SwingLab recordings")
     parser.add_argument("shots_csv", type=Path, help="CSV with unique shot IDs and offset-aware ISO 8601 timestamps")
@@ -235,10 +242,7 @@ def main() -> None:
             timestamp_column=args.timestamp_column, event_source=args.event_source,
             tolerance_seconds=args.tolerance_seconds, clock_offset_seconds=args.clock_offset_seconds,
         )
-        payload = json.dumps(report, indent=2, allow_nan=False)
-        # Never overwrite either an original export or a previous association.
-        with args.output.open("x", encoding="utf-8") as output:
-            output.write(payload + "\n")
+        write_association_report(report, args.output)
     except (OSError, ValueError, OverflowError) as exc:
         parser.error(str(exc))
     print(f"Saved {args.output}: {report['counts']}")

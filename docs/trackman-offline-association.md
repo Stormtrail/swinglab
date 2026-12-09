@@ -21,7 +21,16 @@ values. Understood alternative column names can be passed on the command line.
 If the source uses local timestamps without an offset or a different date
 format, normalize them with the correct timezone before importing.
 
-## Associate recordings
+## Associate recordings in SwingLab
+
+Open **Swing Replay...** and choose **Associate Trackman CSV...** in the shot
+library. Select a normalized shot CSV, recording directory, ID/timestamp
+columns, event source, match tolerance, and any measured clock offset. Find
+associations, inspect original fields and candidate events, save a new JSON
+report, or open a uniquely matched SwingLab recording. Ambiguous associations
+remain candidates for review; they are not opened automatically.
+
+### Command-line alternative
 
 From the SwingLab checkout, using the existing environment:
 

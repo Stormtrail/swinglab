@@ -150,6 +150,9 @@ class ShotLibraryDialog(QDialog):
 
         # Buttons
         btn_row = QHBoxLayout()
+        trackman_btn = QPushButton("Associate Trackman CSV...")
+        trackman_btn.clicked.connect(self._open_trackman)
+        btn_row.addWidget(trackman_btn)
         btn_row.addStretch()
 
         browse_btn = QPushButton("Browse CSV...")
@@ -178,6 +181,13 @@ class ShotLibraryDialog(QDialog):
     def browse_requested(self) -> bool:
         """True if the user clicked 'Browse CSV...' instead of selecting a shot."""
         return self.result() == QDialog.Rejected
+
+    def _open_trackman(self) -> None:
+        from .trackman_association_dialog import TrackmanAssociationDialog
+        dialog = TrackmanAssociationDialog(self)
+        if dialog.exec() == QDialog.Accepted and dialog.selected_csv_path:
+            self._selected_csv = dialog.selected_csv_path
+            self.accept()
 
     def _on_open(self) -> None:
         row = self._table.currentRow()

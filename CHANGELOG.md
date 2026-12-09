@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Expose offline Trackman CSV association in Swing Replay with explicit column
+  mapping, event/tolerance/clock controls, candidate inspection, protected
+  report export, and replay of uniquely matched recordings.
+
 - Correct rolling CoP path length and RMS sway with incremental statistics,
   a timestamped 15-second application window and gap-aware path segments.
   Use running moving averages and avoid repeated frame timestamp allocations.
