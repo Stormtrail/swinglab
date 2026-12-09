@@ -758,11 +758,8 @@ class MainWindow(QMainWindow):
 
     def _tick(self) -> None:
         """Called at ~60 Hz. Drain all available data and update UI."""
-        sample = None
-        torque_result = None
         write_sample = None
-        recorded = []
-        calibration_interrupted = False
+        entries = []
 
         if self._playback:
             received = False
@@ -773,11 +770,7 @@ class MainWindow(QMainWindow):
                 if entry is None:
                     break
                 received = True
-                if isinstance(entry, InvalidCoPSample):
-                    calibration_interrupted = True
-                    continue
-                sample = entry
-                torque_result = self._torque_calc.update(sample)
+                entries.append(entry)
             if not received and self._playback.finished:
                 self._controls.set_status("Playback finished", "gray")
                 self._playback = None
@@ -809,9 +802,7 @@ class MainWindow(QMainWindow):
                 # Do not let non-finite sensor values contaminate tare or
                 # derived metrics, even if a physical tare is in progress.
                 if not math.isfinite(reading.total):
-                    calibration_interrupted = True
-                    if write_sample is not None:
-                        recorded.append((InvalidCoPSample(reading, "non_finite_load"), None))
+                    entries.append(InvalidCoPSample(reading, "non_finite_load"))
                     continue
 
                 # Auto-tare on first readings from a new connection (SHA-36)
@@ -823,9 +814,7 @@ class MainWindow(QMainWindow):
 
                 # Tare collection: gather 50 samples then compute offsets
                 if self._tare_collecting:
-                    calibration_interrupted = True
-                    if write_sample is not None:
-                        recorded.append((InvalidCoPSample(reading, "tare"), None))
+                    entries.append(InvalidCoPSample(reading, "tare"))
                     self._tare_samples.append(reading)
                     if len(self._tare_samples) >= 50:
                         self._tare_offsets = TareOffsets.from_readings(
@@ -841,50 +830,46 @@ class MainWindow(QMainWindow):
                     reading = self._tare_offsets.apply(reading)
 
                 s = self._cop_calc.compute(reading)
-                if s is None:
-                    calibration_interrupted = True
-                    if write_sample is not None:
-                        recorded.append((InvalidCoPSample(reading, "cop_unavailable"), None))
-                    continue
-                sample = s
-                torque_result = self._torque_calc.update(s)
-                if write_sample is not None:
-                    recorded.append((s, torque_result))
+                entries.append(s if s is not None else InvalidCoPSample(reading, "cop_unavailable"))
 
-        if calibration_interrupted:
-            self._bw_norm.interrupt()
+        # Process each reading in acquisition order; one GUI tick renders
+        # only the final valid snapshot and any just-completed swing result.
+        sample = None
+        compression_result = None
+        for entry in entries:
+            if isinstance(entry, InvalidCoPSample):
+                self._bw_norm.interrupt()
+                self._velocity_calc.reset()
+                if write_sample is not None:
+                    write_sample(entry)
+                continue
+
+            sample = entry
+            previous_phase = self._swing_detector.phase
+            phase = self._swing_detector.update(sample)
+            impact_detected = phase == SwingPhase.IMPACT and previous_phase != phase
+            torque_result = self._torque_calc.update(sample)
+            velocity = self._velocity_calc.update(sample)
+            self._stance_calib.update(sample)
+            self._bw_norm.feed(sample.total_kg, eligible=phase == SwingPhase.ADDRESS,
+                               timestamp=sample.timestamp)
+            sample.force_bw = self._bw_norm.normalize(sample.total_kg)
+            self._cop_stability.update(sample.cop_x, sample.cop_y)
+
+            completed = self._compression_calc.update(sample, phase, velocity)
+            if completed is not None:
+                compression_result = completed
+            if write_sample is not None:
+                write_sample(sample, compression=completed, torque=torque_result,
+                             impact_detected=impact_detected)
+            self._coach_collector.set_bodyweight(
+                self._bw_norm.bodyweight_kg if self._bw_norm.is_calibrated else None
+            )
+            self._coach_collector.feed(sample, phase, velocity=velocity,
+                                       torque=torque_result, compression=completed)
 
         if sample is None:
-            if write_sample is not None:
-                for entry, torque in recorded:
-                    write_sample(entry, torque=torque)
             return
-
-        previous_phase = self._swing_detector.phase
-        phase = self._swing_detector.update(sample)
-        impact_detected = phase == SwingPhase.IMPACT and previous_phase != phase
-        velocity = self._velocity_calc.update(sample)
-        self._stance_calib.update(sample)
-
-        # Calibrate only from stable address loading. An invalid reading
-        # anywhere in the acquisition batch breaks the candidate window.
-        self._bw_norm.feed(
-            sample.total_kg,
-            eligible=phase == SwingPhase.ADDRESS and not calibration_interrupted,
-            timestamp=sample.timestamp,
-        )
-        sample.force_bw = self._bw_norm.normalize(sample.total_kg)
-
-        # CoP stability tracking (RMS sway + path length)
-        self._cop_stability.update(sample.cop_x, sample.cop_y)
-
-        compression_result = self._compression_calc.update(sample, phase, velocity)
-        # Preserve every acquired reading in order, including invalid slots.
-        # Only the last valid reading advances the phase detector this tick.
-        if write_sample is not None:
-            for entry, torque in recorded:
-                write_sample(entry, compression=compression_result if entry is sample else None,
-                             torque=torque, impact_detected=impact_detected and entry is sample)
 
         self._viz_tabs.update(sample, phase)
         self._weight_bars.update_data(sample)
@@ -944,17 +929,6 @@ class MainWindow(QMainWindow):
         # Push to OBS overlay
         if self._obs is not None:
             self._obs.push(values)
-
-        # Give the collector the current reference before it consumes a sample.
-        self._coach_collector.set_bodyweight(
-            self._bw_norm.bodyweight_kg if self._bw_norm.is_calibrated else None
-        )
-        self._coach_collector.feed(
-            sample, phase,
-            velocity=velocity,
-            torque=torque_result,
-            compression=compression_result,
-        )
 
         # Update stance calibration UI
         if self._stance_calib.state not in (CalibrationState.IDLE, CalibrationState.DONE):

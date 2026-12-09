@@ -51,13 +51,15 @@ class BodyWeightNormalizer:
     ``calibrate()``. Normalize force as a fraction of that reference.
     """
 
-    QUIET_STANDING_SAMPLES = 60  # ~1 second at 60 Hz
+    QUIET_STANDING_SAMPLES = 60  # legacy untimestamped callers
+    QUIET_STANDING_DURATION_S = 1.0
     MIN_STANDING_LOAD_KG = 30.0  # matches the address detection threshold
     MAX_RELATIVE_RANGE = 0.05   # provisional stability criterion, pending hardware validation
     MAX_SAMPLE_GAP_SECONDS = 0.1
 
     def __init__(self) -> None:
         self._samples: list[float] = []
+        self._sample_times: list[float] = []
         self._last_sample_time: float | None = None
         self._bodyweight_kg: float = 0.0
         self._calibrated = False
@@ -86,20 +88,34 @@ class BodyWeightNormalizer:
                 gap = timestamp - self._last_sample_time
                 if not 0 < gap <= self.MAX_SAMPLE_GAP_SECONDS:
                     self.interrupt()
+            if self._samples and not self._sample_times:
+                self.interrupt()
             self._last_sample_time = timestamp
+            self._sample_times.append(timestamp)
+        elif self._sample_times:
+            self.interrupt()
         self._samples.append(total_kg)
-        if len(self._samples) == self.QUIET_STANDING_SAMPLES:
+        if timestamp is not None:
+            while len(self._sample_times) > 1 and timestamp - self._sample_times[1] >= self.QUIET_STANDING_DURATION_S - 1e-9:
+                self._sample_times.pop(0)
+                self._samples.pop(0)
+            ready = timestamp - self._sample_times[0] >= self.QUIET_STANDING_DURATION_S - 1e-9
+        else:
+            ready = len(self._samples) == self.QUIET_STANDING_SAMPLES
+        if ready:
             mean = sum(self._samples) / len(self._samples)
             if max(self._samples) - min(self._samples) <= self.MAX_RELATIVE_RANGE * mean:
                 self.calibrate(mean)
             else:
                 # Slide the window so a step onto the board or a force
                 # transient cannot contaminate the accepted reference.
-                self._samples.pop(0)
+                if timestamp is None:
+                    self._samples.pop(0)
 
     def interrupt(self) -> None:
         """Discard an unfinished standing window after a non-standing reading."""
         self._samples.clear()
+        self._sample_times.clear()
         self._last_sample_time = None
 
     def calibrate(self, bodyweight_kg: float) -> None:

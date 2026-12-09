@@ -110,7 +110,7 @@ def test_live_tick_records_compression_without_dropping_samples(window, tmp_path
     MainWindow._start_backend(window, board)
     window._auto_tare_pending = False
     result = CompressionResult(1.25, -37.5, first.timestamp)
-    window._compression_calc.update.return_value = result
+    window._compression_calc.update.side_effect = [None, result, None, result]
     window._cop_calc = CoPCalculator()
     window._torque_calc = TorqueCalculator()
     window._cop_preroll = CoPPreRollBuffer()
@@ -134,7 +134,7 @@ def test_live_tick_records_compression_without_dropping_samples(window, tmp_path
     ]
     assert buffered[1].sample == InvalidCoPSample(low, "cop_unavailable")
     assert buffered[3].sample.reason == "non_finite_load"
-    window._swing_detector.update.assert_called_once_with(buffered[2].sample)
+    assert [call.args[0] for call in window._swing_detector.update.call_args_list] == [buffered[0].sample, buffered[2].sample]
 
     # Another tick containing only invalid data still writes a row, but
     # must not advance swing analysis. A backend returning None adds no row.
@@ -164,7 +164,7 @@ def test_live_tick_records_compression_without_dropping_samples(window, tmp_path
         assert rows[index]["cop_x"] == rows[index]["cop_y"] == ""
         assert rows[index]["total_kg"] == rows[index]["pct_left"] == ""
     assert float(rows[1]["raw_tl"]) == 0.125
-    assert window._swing_detector.update.call_count == 2
+    assert window._swing_detector.update.call_count == 4
     assert len(window._cop_preroll) == 0
 
     loaded = load_recording(path)

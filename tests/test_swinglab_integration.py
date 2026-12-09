@@ -176,7 +176,7 @@ def test_physical_like_tare_quiet_calibration_and_invalid_rows(make_window, cloc
     assert not window._bw_norm.is_calibrated
     feed(25.5, 59)
     feed(0.5, 1)
-    feed(25.5, 59)
+    feed(25.5, 63)
     assert not window._bw_norm.is_calibrated
     feed(25.5, 1)
     assert window._bw_norm.bodyweight_kg == pytest.approx(100.0)
@@ -189,7 +189,7 @@ def test_physical_like_tare_quiet_calibration_and_invalid_rows(make_window, cloc
     window._on_stop_record()
     readings = load_recording(recorder.stop())
     reasons = [sample.reason for sample in readings if isinstance(sample, InvalidCoPSample)]
-    assert len(readings) == 50 + 59 + 1 + 60 + 50
+    assert len(readings) == 50 + 59 + 1 + 64 + 50
     assert reasons.count("tare") == 100
     assert reasons.count("cop_unavailable") == 1
 
@@ -237,3 +237,30 @@ def test_real_video_review_uses_capture_time_and_valid_force_rows(make_window, t
     assert window._force_sample_for_frame(2, 4).total_kg == 100
     assert ctrl._file_next_frame["cam_1"] == 2
     window._exit_review()
+
+
+def test_batch_size_does_not_change_analysis_results(make_window, clock):
+    def run(interval):
+        clock[0] += 10
+        origin = clock[0]
+        window = make_window(SimulatorBackend(100, "driver"))
+        window._on_start_recording()
+        recorder = window._recorder
+        for i in range(1, round(8.4 / interval) + 1):
+            clock[0] = origin + i * interval
+            window._tick()
+        window._on_stop_record()
+        path = recorder.stop()
+        with open(path, newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        meta = load_sync_metadata(path)
+        return rows, [round(e["monotonic_s"] - origin, 4) for e in meta["events"] if e["kind"] == "impact"]
+
+    single, single_impacts = run(0.01)
+    batched, batched_impacts = run(0.03)
+    assert len(single) == len(batched) == 841
+    assert single_impacts == batched_impacts
+    assert len(single_impacts) >= 2
+    for a, b in zip(single, batched):
+        for name in ("total_kg", "compression_ratio", "compression_angle_deg", "torque_nm"):
+            assert a[name] == b[name]

@@ -40,6 +40,7 @@ class SwingDetector:
     MIN_PHASE_DURATION = 0.1
     # Sustained time pct_right must stay above BACKSWING_THRESHOLD to exit ADDRESS
     ADDRESS_SUSTAIN = 0.15
+    TIME_EPSILON = 1e-9  # tolerate floating-point monotonic clock subtraction
 
     def __init__(self) -> None:
         self._phase = SwingPhase.IDLE
@@ -73,7 +74,7 @@ class SwingDetector:
             elif pct_r > self.BACKSWING_THRESHOLD:
                 if self._above_threshold_since is None:
                     self._above_threshold_since = t
-                elif t - self._above_threshold_since >= self.ADDRESS_SUSTAIN:
+                elif t - self._above_threshold_since >= self.ADDRESS_SUSTAIN - self.TIME_EPSILON:
                     self._peak_right = pct_r
                     self._above_threshold_since = None
                     self._enter(SwingPhase.BACKSWING, t)
@@ -82,24 +83,24 @@ class SwingDetector:
 
         elif self._phase == SwingPhase.BACKSWING:
             self._peak_right = max(self._peak_right, pct_r)
-            if pct_r < self.TRANSITION_THRESHOLD and dt > self.MIN_PHASE_DURATION:
+            if pct_r < self.TRANSITION_THRESHOLD and dt > self.MIN_PHASE_DURATION + self.TIME_EPSILON:
                 self._enter(SwingPhase.TRANSITION, t)
 
         elif self._phase == SwingPhase.TRANSITION:
-            if pct_r < 50.0 and dt > self.MIN_PHASE_DURATION:
+            if pct_r < 50.0 and dt > self.MIN_PHASE_DURATION + self.TIME_EPSILON:
                 self._enter(SwingPhase.DOWNSWING, t)
 
         elif self._phase == SwingPhase.DOWNSWING:
-            if pct_r < self.IMPACT_THRESHOLD and dt > self.MIN_PHASE_DURATION:
+            if pct_r < self.IMPACT_THRESHOLD and dt > self.MIN_PHASE_DURATION + self.TIME_EPSILON:
                 self._enter(SwingPhase.IMPACT, t)
 
         elif self._phase == SwingPhase.IMPACT:
             rate = abs(pct_r - self._prev_pct_right)
-            if dt > 0.2 and rate < self.FOLLOWTHROUGH_SETTLE:
+            if dt > 0.2 + self.TIME_EPSILON and rate < self.FOLLOWTHROUGH_SETTLE:
                 self._enter(SwingPhase.FOLLOW_THROUGH, t)
 
         elif self._phase == SwingPhase.FOLLOW_THROUGH:
-            if dt > 1.0:
+            if dt > 1.0 + self.TIME_EPSILON:
                 self._enter(SwingPhase.ADDRESS, t)
 
         self._prev_pct_right = pct_r

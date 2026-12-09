@@ -98,9 +98,18 @@ class TestBodyWeightNormalizer:
             bw.feed(80.0, timestamp=i / 60)
         bw.feed(80.0, timestamp=2.0)
         assert not bw.is_calibrated
-        for i in range(1, 60):
+        for i in range(1, 61):
             bw.feed(80.0, timestamp=2.0 + i / 60)
         assert bw.is_calibrated
+
+    @pytest.mark.parametrize("rate", [30, 60, 100])
+    def test_timestamped_calibration_requires_one_second(self, rate):
+        bw = BodyWeightNormalizer()
+        for i in range(rate):
+            bw.feed(80.0, timestamp=i / rate)
+        assert not bw.is_calibrated
+        bw.feed(80.0, timestamp=1.0)
+        assert bw.bodyweight_kg == pytest.approx(80.0)
 
     @pytest.mark.parametrize("weight", [0.0, -1.0, float("nan"), float("inf")])
     def test_manual_calibration_rejects_invalid_reference(self, weight):

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Analyze every acquired and replayed valid reading in acquisition order;
+  record each compression/impact result on its own sample and render once
+  per UI tick. Break velocity and pending standing windows on invalid data;
+  calibrate timestamped standing loads after one actual second.
+
 - Pair fresh dual-board readings once within a provisional host-time skew
   tolerance; preserve individual board/device timing and sensor precision in
   CSV. Reject missing/invalid Wii HID factory calibration and remove unsupported
