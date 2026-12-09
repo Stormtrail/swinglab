@@ -195,3 +195,17 @@ class TestGetFrameByTimestamp:
         assert fb.get_frame_by_timestamp(5.0).timestamp == 5.0
         assert fb.get_frame_by_timestamp(0.0).timestamp == 5.0
         assert fb.get_frame_by_timestamp(99.0).timestamp == 5.0
+
+
+def test_lookup_snapshot_is_invalidated_when_ring_evicts_frames():
+    fb = FrameBuffer(capacity=2)
+    fb.start_recording()
+    image = np.zeros((4, 4, 3), dtype=np.uint8)
+    fb.push(image, 1.0)
+    fb.push(image, 2.0)
+    assert fb.get_frame_by_timestamp(1.0).timestamp == 1.0
+    fb.push(image, 3.0)
+    assert fb.get_frame_by_timestamp(1.0).timestamp == 2.0
+    assert fb.get_frame_by_timestamp(4.0).timestamp == 3.0
+    fb.clear()
+    assert fb.get_frame_by_timestamp(2.0) is None

@@ -31,12 +31,14 @@ class FrameBuffer:
         self._buffer: deque[BufferedFrame] = deque(maxlen=self._capacity)
         self._recording = False
         self._next_index = 0
+        self._lookup_frames: list[BufferedFrame] | None = None
 
     # -- recording lifecycle --------------------------------------------------
 
     def start_recording(self) -> None:
         """Clear the buffer and begin accepting frames."""
         self._buffer.clear()
+        self._lookup_frames = None
         self._next_index = 0
         self._recording = True
 
@@ -65,6 +67,7 @@ class FrameBuffer:
             world_landmarks=world_landmarks,
         )
         self._buffer.append(frame)
+        self._lookup_frames = None
         self._next_index += 1
 
     def get_frame(self, index: int) -> BufferedFrame | None:
@@ -95,6 +98,7 @@ class FrameBuffer:
         # Rebuild with expanded capacity so nothing is dropped
         new_cap = max(self._capacity, len(frames) + len(existing))
         self._buffer = deque(frames + existing, maxlen=new_cap)
+        self._lookup_frames = None
         self._next_index = len(self._buffer)
 
     def get_frame_by_timestamp(self, target_ts: float) -> BufferedFrame | None:
@@ -105,20 +109,22 @@ class FrameBuffer:
         """
         if not self._buffer:
             return None
-        timestamps = [f.timestamp for f in self._buffer]
-        pos = bisect.bisect_left(timestamps, target_ts)
-        # Pick the closest neighbour
+        if self._lookup_frames is None:
+            self._lookup_frames = list(self._buffer)
+        frames = self._lookup_frames
+        pos = bisect.bisect_left(frames, target_ts, key=lambda frame: frame.timestamp)
         if pos == 0:
-            return self._buffer[0]
-        if pos >= len(timestamps):
-            return self._buffer[-1]
-        before = timestamps[pos - 1]
-        after = timestamps[pos]
+            return frames[0]
+        if pos >= len(frames):
+            return frames[-1]
+        before = frames[pos - 1].timestamp
+        after = frames[pos].timestamp
         if (target_ts - before) <= (after - target_ts):
-            return self._buffer[pos - 1]
-        return self._buffer[pos]
+            return frames[pos - 1]
+        return frames[pos]
 
     def clear(self) -> None:
+        self._lookup_frames = None
         self._buffer.clear()
         self._next_index = 0
 

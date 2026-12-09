@@ -294,3 +294,33 @@ class TestTareOffsetsClamping:
         calc = CoPCalculator()
         sample = calc.compute(tared)
         assert sample is None  # residuals below noise floor + MIN_TOTAL
+
+
+def test_rolling_stability_agrees_with_reference_after_eviction():
+    points = [(float(i), float((i * 3) % 7)) for i in range(20)]
+    stability = CoPStabilityMetric(window=3)
+    for x, y in points:
+        stability.update(x, y)
+    last = points[-3:]
+    expected = sum(math.hypot(b[0]-a[0], b[1]-a[1]) for a,b in zip(last,last[1:]))
+    mean_x = sum(p[0] for p in last) / 3
+    mean_y = sum(p[1] for p in last) / 3
+    rms = math.sqrt(sum((x-mean_x)**2 + (y-mean_y)**2 for x,y in last)/3)
+    assert stability.path_length_mm == pytest.approx(expected)
+    assert stability.rms_sway_mm == pytest.approx(rms)
+
+
+def test_rolling_stability_uses_elapsed_time_and_ignores_gap_segments():
+    stability = CoPStabilityMetric(window=3000, duration_s=1.0)
+    for i in range(201):
+        stability.update(i, 0, i/100)
+    assert stability.sample_count == 101
+    assert stability.path_length_mm == pytest.approx(100)
+    stability.interrupt()
+    stability.update(1000, 0, 2.01)
+    assert stability.path_length_mm == pytest.approx(99)
+    stability.update(1001, 0, 2.02)
+    assert stability.path_length_mm == pytest.approx(99)
+    stability.update(2000, 0, 3.5)
+    assert stability.sample_count == 1
+    assert stability.path_length_mm == 0

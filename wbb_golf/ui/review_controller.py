@@ -316,17 +316,15 @@ class ReviewController(QObject):
     @staticmethod
     def _find_nearest(buf: list[BufferedFrame], target_ts: float) -> BufferedFrame | None:
         """Binary-search *buf* for the frame closest to *target_ts*."""
-        import bisect
         if not buf:
             return None
-        timestamps = [f.timestamp for f in buf]
-        pos = bisect.bisect_left(timestamps, target_ts)
+        pos = bisect.bisect_left(buf, target_ts, key=lambda frame: frame.timestamp)
         if pos == 0:
             return buf[0]
         if pos >= len(buf):
             return buf[-1]
-        before = timestamps[pos - 1]
-        after = timestamps[pos]
+        before = buf[pos - 1].timestamp
+        after = buf[pos].timestamp
         if (target_ts - before) <= (after - target_ts):
             return buf[pos - 1]
         return buf[pos]

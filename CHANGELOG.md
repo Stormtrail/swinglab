@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Correct rolling CoP path length and RMS sway with incremental statistics,
+  a timestamped 15-second application window and gap-aware path segments.
+  Use running moving averages and avoid repeated frame timestamp allocations.
+
 - Share capture initialization/finalization and calibration resets across
   manual/automatic capture and board selection. Publish completed sidecars
   after companion files close; auto-replay waits for them, with a stable-file

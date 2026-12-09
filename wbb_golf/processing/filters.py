@@ -1,6 +1,7 @@
 """Signal filters for smoothing balance board data."""
 
 import math
+from collections import deque
 
 
 class ButterworthLowPass:
@@ -102,14 +103,17 @@ class MovingAverage:
     """Simple moving average over a fixed window."""
 
     def __init__(self, window: int = 10) -> None:
-        self._window = window
-        self._buf: list[float] = []
+        self._window = max(1, window)
+        self._buf: deque[float] = deque()
+        self._sum = 0.0
 
     def update(self, x: float) -> float:
         self._buf.append(x)
+        self._sum += x
         if len(self._buf) > self._window:
-            self._buf.pop(0)
-        return sum(self._buf) / len(self._buf)
+            self._sum -= self._buf.popleft()
+        return self._sum / len(self._buf)
 
     def reset(self) -> None:
         self._buf.clear()
+        self._sum = 0.0

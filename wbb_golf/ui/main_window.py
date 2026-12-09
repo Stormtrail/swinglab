@@ -111,7 +111,7 @@ class MainWindow(QMainWindow):
         self._torque_calc = TorqueCalculator()
         self._bw_norm = BodyWeightNormalizer()
         self._bw_profile_id: str | None = None
-        self._cop_stability = CoPStabilityMetric()
+        self._cop_stability = CoPStabilityMetric(window=3000, duration_s=15.0)
         self._recorder: SwingRecorder | None = None
         self._playback: PlaybackController | None = None
         self._camera_mgr: CameraManager | None = None if not _CAMERA_AVAILABLE else None
@@ -868,6 +868,7 @@ class MainWindow(QMainWindow):
             if isinstance(entry, InvalidCoPSample):
                 self._bw_norm.interrupt()
                 self._velocity_calc.reset()
+                self._cop_stability.interrupt()
                 if write_sample is not None:
                     write_sample(entry)
                 continue
@@ -882,7 +883,7 @@ class MainWindow(QMainWindow):
             self._bw_norm.feed(sample.total_kg, eligible=phase == SwingPhase.ADDRESS,
                                timestamp=sample.timestamp)
             sample.force_bw = self._bw_norm.normalize(sample.total_kg)
-            self._cop_stability.update(sample.cop_x, sample.cop_y)
+            self._cop_stability.update(sample.cop_x, sample.cop_y, sample.timestamp)
 
             completed = self._compression_calc.update(sample, phase, velocity)
             if completed is not None:

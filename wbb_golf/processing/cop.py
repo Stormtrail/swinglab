@@ -1,6 +1,7 @@
 """Center of Pressure calculation from Wii Balance Board sensor data."""
 
 import math
+from collections import deque
 from dataclasses import dataclass, field
 
 from ..board.base import SensorReading, BOARD_WIDTH, BOARD_LENGTH
@@ -148,52 +149,76 @@ class CoPStabilityMetric:
     corrective movement the golfer makes during stance.
     """
 
-    def __init__(self, window: int = 900) -> None:
-        """window: number of samples to accumulate (900 = 15s at 60Hz,
-        per Amick et al. recommendation of middle 15s of a 30s trial)."""
+    def __init__(self, window: int = 900, duration_s: float | None = None) -> None:
+        if window < 1 or (duration_s is not None and
+                          (not math.isfinite(duration_s) or duration_s <= 0)):
+            raise ValueError("Stability window must be positive")
         self._window = window
-        self._x_buf: list[float] = []
-        self._y_buf: list[float] = []
-        self._path_length: float = 0.0
+        self._duration_s = duration_s
+        self._points = deque()
+        self.reset()
 
-    def update(self, cop_x: float, cop_y: float) -> None:
-        if self._x_buf:
-            dx = cop_x - self._x_buf[-1]
-            dy = cop_y - self._y_buf[-1]
-            self._path_length += math.sqrt(dx * dx + dy * dy)
+    def update(self, cop_x: float, cop_y: float,
+               timestamp: float | None = None) -> None:
+        if (not math.isfinite(cop_x) or not math.isfinite(cop_y)
+                or (timestamp is not None and not math.isfinite(timestamp))):
+            self.interrupt()
+            return
+        if self._points and timestamp is not None and self._points[-1][2] is not None:
+            gap = timestamp - self._points[-1][2]
+            if not 0 < gap <= 0.1:
+                self.interrupt()
+            if gap <= 0:
+                self.reset()
+        distance = 0.0
+        if self._points and self._connected:
+            last_x, last_y, _, _ = self._points[-1]
+            distance = math.hypot(cop_x - last_x, cop_y - last_y)
+        self._points.append((cop_x, cop_y, timestamp, distance))
+        self._sum_x += cop_x
+        self._sum_y += cop_y
+        self._sum_sq += cop_x * cop_x + cop_y * cop_y
+        self._path_length += distance
+        self._connected = True
 
-        self._x_buf.append(cop_x)
-        self._y_buf.append(cop_y)
+        while len(self._points) > self._window or (
+            timestamp is not None and self._duration_s is not None
+            and self._points[0][2] is not None
+            and timestamp - self._points[0][2] > self._duration_s
+        ):
+            x, y, _, _ = self._points.popleft()
+            self._sum_x -= x
+            self._sum_y -= y
+            self._sum_sq -= x * x + y * y
+            if self._points:
+                x, y, ts, segment = self._points[0]
+                self._path_length -= segment
+                self._points[0] = (x, y, ts, 0.0)
 
-        if len(self._x_buf) > self._window:
-            self._x_buf.pop(0)
-            self._y_buf.pop(0)
+    def interrupt(self) -> None:
+        """Break path continuity across invalid observations."""
+        self._connected = False
 
     @property
     def rms_sway_mm(self) -> float:
-        """RMS displacement from mean CoP position, in mm."""
-        n = len(self._x_buf)
+        n = len(self._points)
         if n < 2:
             return 0.0
-        mean_x = sum(self._x_buf) / n
-        mean_y = sum(self._y_buf) / n
-        ss = sum((x - mean_x) ** 2 + (y - mean_y) ** 2
-                 for x, y in zip(self._x_buf, self._y_buf))
-        return math.sqrt(ss / n)
+        variance = self._sum_sq / n - (self._sum_x / n) ** 2 - (self._sum_y / n) ** 2
+        return math.sqrt(max(0.0, variance))
 
     @property
     def path_length_mm(self) -> float:
-        """Total CoP path length in mm over the window."""
-        return self._path_length
+        return max(0.0, self._path_length)
 
     @property
     def sample_count(self) -> int:
-        return len(self._x_buf)
+        return len(self._points)
 
     def reset(self) -> None:
-        self._x_buf.clear()
-        self._y_buf.clear()
-        self._path_length = 0.0
+        self._points.clear()
+        self._sum_x = self._sum_y = self._sum_sq = self._path_length = 0.0
+        self._connected = False
 
 
 class CoPCalculator:
