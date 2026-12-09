@@ -29,6 +29,18 @@ class CoPSample:
     force_bw: float = 0.0         # total force as fraction of bodyweight (1.0 = 1 BW)
 
 
+@dataclass
+class InvalidCoPSample:
+    """An acquired reading without a usable CoP, retained for recording timing."""
+
+    raw: SensorReading
+    reason: str
+
+    @property
+    def timestamp(self) -> float:
+        return self.raw.timestamp
+
+
 class BodyWeightNormalizer:
     """Establishes bodyweight baseline and normalizes forces to %BW.
 
@@ -173,7 +185,9 @@ class CoPCalculator:
         self._noise_floor = bodyweight_kg * 0.05
 
     def compute(self, reading: SensorReading) -> CoPSample | None:
-        """Compute CoP from a sensor reading. Returns None if total load is too low."""
+        """Compute CoP, or return None for non-finite readings or insufficient load."""
+        if not math.isfinite(reading.total):
+            return None
         nf = self._noise_floor
         tl = reading.top_left if reading.top_left >= nf else 0.0
         tr = reading.top_right if reading.top_right >= nf else 0.0

@@ -3,13 +3,13 @@
 import csv
 
 from ..board.base import SensorReading
-from ..processing.cop import CoPSample
+from ..processing.cop import CoPSample, InvalidCoPSample
 
 
-def load_recording(path: str) -> list[CoPSample]:
+def load_recording(path: str) -> list[CoPSample | InvalidCoPSample]:
     """Load a recorded CSV file and return a list of CoPSamples.
 
-    Handles old CSV files that lack per-foot columns by recomputing from raw values.
+    Preserves invalid readings and handles older CSVs without validity or per-foot columns.
     """
     samples = []
     with open(path, "r") as f:
@@ -24,6 +24,10 @@ def load_recording(path: str) -> list[CoPSample]:
                 bottom_left=bl, bottom_right=br,
                 timestamp=float(row["timestamp"]),
             )
+
+            if row.get("cop_valid") == "0":
+                samples.append(InvalidCoPSample(raw, row.get("invalid_reason") or "cop_unavailable"))
+                continue
 
             # Per-foot fields: read from CSV or recompute for old files
             if "left_kg" in row:

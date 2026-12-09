@@ -5,7 +5,7 @@ import os
 import sys
 import time
 
-from ..processing.cop import CoPSample
+from ..processing.cop import CoPSample, InvalidCoPSample
 from ..processing.compression import CompressionResult
 from ..processing.torque import TorqueSample
 
@@ -34,6 +34,7 @@ COLUMNS = [
     "right_pct_front", "right_pct_back",
     "compression_ratio", "compression_angle_deg",
     "torque_nm",
+    "cop_valid", "invalid_reason",
 ]
 
 
@@ -63,10 +64,25 @@ class SwingRecorder:
         self._writer.writerow(COLUMNS)
         return self._path
 
-    def write(self, sample: CoPSample,
+    def write(self, sample: CoPSample | InvalidCoPSample,
               compression: CompressionResult | None = None,
               torque: TorqueSample | None = None) -> None:
         if self._writer is None:
+            return
+        if isinstance(sample, InvalidCoPSample):
+            # Retain acquired sensor values at full precision. Derived force,
+            # position, percentages and swing metrics are undefined here.
+            row = dict.fromkeys(COLUMNS, "")
+            row.update(
+                timestamp=f"{sample.timestamp:.4f}",
+                raw_tl=sample.raw.top_left,
+                raw_tr=sample.raw.top_right,
+                raw_bl=sample.raw.bottom_left,
+                raw_br=sample.raw.bottom_right,
+                cop_valid=0,
+                invalid_reason=sample.reason,
+            )
+            self._writer.writerow([row[column] for column in COLUMNS])
             return
         self._writer.writerow([
             f"{sample.timestamp:.4f}",
@@ -90,6 +106,7 @@ class SwingRecorder:
             f"{compression.peak_force_ratio:.3f}" if compression else "",
             f"{compression.angle_deg:.1f}" if compression else "",
             f"{torque.torque_nm:.3f}" if torque else "",
+            1, "",
         ])
 
     def stop(self) -> str | None:

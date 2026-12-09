@@ -2,6 +2,7 @@
 
 import glob
 import logging
+import math
 import os
 import sys
 import time
@@ -16,7 +17,7 @@ from ..board.base import (
     BoardOrientation, get_board_dimensions, remap_for_orientation,
 )
 from ..board.simulator import SimulatorBackend
-from ..processing.cop import CoPCalculator, CoPSample, BodyWeightNormalizer, CoPStabilityMetric
+from ..processing.cop import CoPCalculator, CoPSample, InvalidCoPSample, BodyWeightNormalizer, CoPStabilityMetric
 from ..processing.swing import SwingDetector, SwingPhase
 from ..processing.velocity import VelocityCalculator
 from ..processing.stance import StanceCalibrator, CalibrationState
@@ -743,6 +744,7 @@ class MainWindow(QMainWindow):
         sample = None
         torque_result = None
         write_sample = None
+        recorded = []
 
         if self._playback:
             sample = self._playback.read()
@@ -755,10 +757,12 @@ class MainWindow(QMainWindow):
                     self._video_reader = None
                 return
             if sample is not None:
-                torque_result = self._torque_calc.update(sample)
-                # Sync video playback if companion video exists
+                # Sync video even when this time slot has no usable CoP.
                 if self._video_reader is not None:
                     self._show_playback_video_frame()
+                if isinstance(sample, InvalidCoPSample):
+                    return
+                torque_result = self._torque_calc.update(sample)
 
         elif self._backend and self._backend.is_open:
             if self._recorder:
@@ -777,6 +781,13 @@ class MainWindow(QMainWindow):
                 if not hasattr(self._backend, 'orientation'):
                     reading = remap_for_orientation(reading, self._orientation)
 
+                # Do not let non-finite sensor values contaminate tare or
+                # derived metrics, even if a physical tare is in progress.
+                if not math.isfinite(reading.total):
+                    if write_sample is not None:
+                        recorded.append((InvalidCoPSample(reading, "non_finite_load"), None))
+                    continue
+
                 # Auto-tare on first readings from a new connection (SHA-36)
                 if self._auto_tare_pending and not self._tare_collecting:
                     self._auto_tare_pending = False
@@ -786,6 +797,8 @@ class MainWindow(QMainWindow):
 
                 # Tare collection: gather 50 samples then compute offsets
                 if self._tare_collecting:
+                    if write_sample is not None:
+                        recorded.append((InvalidCoPSample(reading, "tare"), None))
                     self._tare_samples.append(reading)
                     if len(self._tare_samples) >= 50:
                         self._tare_offsets = TareOffsets.from_readings(
@@ -801,13 +814,19 @@ class MainWindow(QMainWindow):
                     reading = self._tare_offsets.apply(reading)
 
                 s = self._cop_calc.compute(reading)
-                if s is not None:
-                    if sample is not None and write_sample is not None:
-                        write_sample(sample, torque=torque_result)
-                    sample = s
-                    torque_result = self._torque_calc.update(s)
+                if s is None:
+                    if write_sample is not None:
+                        recorded.append((InvalidCoPSample(reading, "cop_unavailable"), None))
+                    continue
+                sample = s
+                torque_result = self._torque_calc.update(s)
+                if write_sample is not None:
+                    recorded.append((s, torque_result))
 
         if sample is None:
+            if write_sample is not None:
+                for entry, torque in recorded:
+                    write_sample(entry, torque=torque)
             return
 
         phase = self._swing_detector.update(sample)
@@ -827,10 +846,12 @@ class MainWindow(QMainWindow):
         self._cop_stability.update(sample.cop_x, sample.cop_y)
 
         compression_result = self._compression_calc.update(sample, phase, velocity)
-        # Keep all drained samples in order. Only the last one advances the
-        # phase detector this tick, so it carries any newly finalized result.
+        # Preserve every acquired reading in order, including invalid slots.
+        # Only the last valid reading advances the phase detector this tick.
         if write_sample is not None:
-            write_sample(sample, compression=compression_result, torque=torque_result)
+            for entry, torque in recorded:
+                write_sample(entry, compression=compression_result if entry is sample else None,
+                             torque=torque)
 
         self._viz_tabs.update(sample, phase)
         self._weight_bars.update_data(sample)

@@ -2,13 +2,13 @@
 
 import time
 
-from ..processing.cop import CoPSample
+from ..processing.cop import CoPSample, InvalidCoPSample
 
 
 class PlaybackController:
     """Replays a list of CoPSamples in real-time (or at adjustable speed)."""
 
-    def __init__(self, samples: list[CoPSample], speed: float = 1.0) -> None:
+    def __init__(self, samples: list[CoPSample | InvalidCoPSample], speed: float = 1.0) -> None:
         self._samples = samples
         self._speed = speed
         self._index = 0
@@ -31,7 +31,7 @@ class PlaybackController:
     def finished(self) -> bool:
         return self._index >= len(self._samples)
 
-    def read(self) -> CoPSample | None:
+    def read(self) -> CoPSample | InvalidCoPSample | None:
         """Return the next sample if enough wall-clock time has elapsed, else None."""
         if not self._running or self.finished:
             return None
@@ -42,6 +42,10 @@ class PlaybackController:
 
         if elapsed_wall >= elapsed_data:
             self._index += 1
+            # An invalid row consumes its recorded time slot, but cannot
+            # contribute position, velocity or other derived swing metrics.
+            if isinstance(sample, InvalidCoPSample):
+                return sample
             # Restamp to current time so trail rendering works
             return CoPSample(
                 cop_x=sample.cop_x,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Preserve invalid, low-load, and tare readings in live CSV and pre-roll with
+  original timestamps, sensor readings, and explicit validity/reason columns.
+  Replay retains their time slots without feeding invalid CoP to swing analysis.
+
 - Use Qt's precise acquisition timer at the existing 16 ms interval.
 - Save completed swing compression results in live CSV recordings and in the
   pre-roll buffer while preserving all valid samples in acquisition order.

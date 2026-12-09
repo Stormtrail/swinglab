@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 
-from ..processing.cop import CoPSample
+from ..processing.cop import CoPSample, InvalidCoPSample
 from ..processing.compression import CompressionResult
 from ..processing.torque import TorqueSample
 
@@ -14,7 +14,7 @@ from ..processing.torque import TorqueSample
 class CoPBufferedSample:
     """A single CoP sample with associated processing results."""
 
-    sample: CoPSample
+    sample: CoPSample | InvalidCoPSample
     compression: CompressionResult | None = None
     torque: TorqueSample | None = None
 
@@ -31,7 +31,7 @@ class CoPPreRollBuffer:
 
     def push(
         self,
-        sample: CoPSample,
+        sample: CoPSample | InvalidCoPSample,
         compression: CompressionResult | None = None,
         torque: TorqueSample | None = None,
     ) -> None:
