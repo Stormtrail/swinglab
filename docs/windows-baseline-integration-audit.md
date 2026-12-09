@@ -123,3 +123,82 @@ are provisional software criteria requiring physical measurements. The
 synthetic profiles validate deterministic software behavior rather than
 biomechanical accuracy. UTC anchors are host-wall-clock references; their
 sampling uncertainty does not establish cross-device synchronization accuracy.
+
+
+## Follow-up validation — SL-009 through SL-013
+
+Completed December 9, 2026, on the local Windows baseline branch.
+
+| Milestone | Commit | Full suite |
+| --- | --- | ---: |
+| SL-009 — Fresh dual-board pairing, HID factory calibration and sensor provenance | `a852a8f` | 762 passed |
+| SL-010 — Per-acquired-sample analysis and elapsed-time standing calibration | `693fdfa` | 766 passed |
+| SL-011 — Capture finalization and independent calibration lifecycle | `46652c1` | 769 passed |
+| SL-012 — Rolling metrics and lookup efficiency | `a928b12` | 772 passed |
+| SL-013 — Native offline shot association dialog | `1670e45` | 774 passed |
+
+All five full suites passed with zero failures and zero skips. The SL-010
+integration test compared two identical 100 Hz input streams delivered in
+different polling batches and at different monotonic clock origins. Force,
+compression, torque and impact times agreed.
+
+A final live Qt offscreen test at 150% scaling used the 100 kg driver
+synthetic profile. The association dialog buttons had sufficient text
+height, the recorder completed normally, and the capture context identified
+the configured 100 kg reference.
+
+| Final live smoke | Result |
+| --- | ---: |
+| Wall time | 8.558 s |
+| UI updates | 485 (56.67/s) |
+| CSV readings | 858, all valid |
+| Recording cadence | 100 Hz, 10.000 ms minimum and maximum gaps |
+| Total load | 80–165 kg |
+| Completed ratios | 1.588, 1.588 |
+| Estimated pressure impacts | 2 |
+
+The SL-012 microbenchmark compared source from the SL-011 commit to the new
+implementation on this laptop. These are isolated computation measurements,
+not end-to-end application speedups.
+
+| Workload | Before | After |
+| --- | ---: | ---: |
+| 20,000 rolling metric updates with RMS reads, 1,500 sample window (median of 3 runs) | 5.041 s | 0.02145 s |
+| 20,000 nearest-frame queries against 900 buffered frames | 0.3171 s | 0.0151 s |
+
+Final RMS values matched to floating-point precision. The path length now
+reflects retained segments rather than lifetime accumulation and breaks at
+invalid readings or discontinuities.
+
+### Still requiring physical hardware or an authorized source export
+
+- Confirm both Wii Balance Boards connect and return valid, increasing
+  factory calibration points. Verify zero, known static loads, orientation,
+  drift, and reproducibility. The current HID parsing no longer assumes
+  temperature is encoded in a sensor byte; actual temperature effects remain
+  unmeasured.
+- Measure actual individual board sample rates, host receipt skew, delayed or
+  lost readings, and pairing losses. The 50 ms host-timestamp matching
+  tolerance is provisional. A paired host receipt time does not demonstrate
+  hardware-level simultaneous acquisition. Verify independent board timestamps
+  in recorded CSVs; keep the ESP32 clock domain distinct where applicable.
+- For DIY serial force plates, confirm actual scale factors and calibration
+  provenance. The existing identity-calibration fallback is not a verified
+  conversion from ADC counts to kilograms.
+- Verify stable bodyweight and sensor noise criteria on the real boards.
+  Filter coefficients and torque/compression interpretation still require
+  physical validation across actual acquisition rates.
+- Exercise real camera and audio hardware and measure capture, detection, and
+  launch-monitor receipt latency.
+- Obtain an authorized representative Trackman/iO export containing actual
+  shot identifiers, timestamps with timezone/clock meaning, and desired
+  ball/club fields. Confirm format, units, time semantics, and clock offset
+  before implementing a format-specific adapter. The native dialog and CLI
+  support the explicitly mapped, timezone-aware normalized CSV format now.
+  Neither actual Trackman connectivity nor proprietary export compatibility
+  has been established.
+
+The SL-013 dialog is available from Swing Replay > Associate Trackman CSV.
+It displays matched, ambiguous and unmatched shots, lists candidate events,
+exports a new JSON report, and opens uniquely matched recordings.
+See [offline shot association](trackman-offline-association.md).
