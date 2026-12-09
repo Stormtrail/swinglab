@@ -1,6 +1,6 @@
 """Dual Wii Balance Board backend -- two WBBs as left/right foot plates."""
 
-import time
+import math
 
 from .base import BoardBackend, BoardOrientation, SensorReading, remap_for_orientation
 from .serial_backend import DualPlateReading
@@ -14,13 +14,23 @@ class DualWbbBackend(BoardBackend):
     BoardAssignDialog) before constructing this backend.
     """
 
-    def __init__(self, left: BoardBackend, right: BoardBackend) -> None:
+    DEFAULT_MAX_SKEW_S = 0.05  # provisional host-receipt pairing tolerance
+
+    def __init__(self, left: BoardBackend, right: BoardBackend,
+                 max_skew_s: float = DEFAULT_MAX_SKEW_S) -> None:
+        if not math.isfinite(max_skew_s) or max_skew_s < 0:
+            raise ValueError("Pairing skew must be finite and nonnegative")
+        self.max_skew_s = max_skew_s
         self._left = left
         self._right = right
         self._last_dual: DualPlateReading | None = None
         self._left_reading: SensorReading | None = None
         self._right_reading: SensorReading | None = None
         self._orientation = BoardOrientation.LANDSCAPE
+        self._last_left_timestamp = -math.inf
+        self._last_right_timestamp = -math.inf
+        self.dropped_left = 0
+        self.dropped_right = 0
 
     @property
     def orientation(self) -> BoardOrientation:
@@ -30,7 +40,13 @@ class DualWbbBackend(BoardBackend):
     def orientation(self, value: BoardOrientation) -> None:
         self._orientation = value
 
+    def _reset_pairing(self) -> None:
+        self._left_reading = self._right_reading = self._last_dual = None
+        self._last_left_timestamp = self._last_right_timestamp = -math.inf
+        self.dropped_left = self.dropped_right = 0
+
     def open(self) -> None:
+        self._reset_pairing()
         if not self._left.is_open:
             self._left.open()
         if not self._right.is_open:
@@ -39,11 +55,13 @@ class DualWbbBackend(BoardBackend):
     def close(self) -> None:
         self._left.close()
         self._right.close()
+        self._reset_pairing()
 
     def shutdown(self) -> None:
         """Power off both boards."""
         self._left.shutdown()
         self._right.shutdown()
+        self._reset_pairing()
 
     @property
     def is_open(self) -> bool:
@@ -58,24 +76,42 @@ class DualWbbBackend(BoardBackend):
           top_right    = right foot front (TL+TR of right board)
           bottom_right = right foot back  (BL+BR of right board)
         """
-        # Drain both boards, keeping latest reading from each
-        lr = self._left.read()
-        while lr is not None:
-            self._left_reading = lr
-            lr = self._left.read()
-
-        rr = self._right.read()
-        while rr is not None:
-            self._right_reading = rr
-            rr = self._right.read()
-
-        if self._left_reading is None or self._right_reading is None:
+        # Pair each reading at most once. Keep the newer unmatched reading
+        # when the other board falls outside the provisional skew tolerance.
+        for _ in range(10):
+            if self._left_reading is None:
+                reading = self._left.read()
+                if reading is not None:
+                    if math.isfinite(reading.timestamp) and reading.timestamp > self._last_left_timestamp:
+                        self._left_reading = reading
+                        self._last_left_timestamp = reading.timestamp
+                    else:
+                        self.dropped_left += 1
+            if self._right_reading is None:
+                reading = self._right.read()
+                if reading is not None:
+                    if math.isfinite(reading.timestamp) and reading.timestamp > self._last_right_timestamp:
+                        self._right_reading = reading
+                        self._last_right_timestamp = reading.timestamp
+                    else:
+                        self.dropped_right += 1
+            if self._left_reading is None or self._right_reading is None:
+                return None
+            left, right = self._left_reading, self._right_reading
+            if abs(left.timestamp - right.timestamp) <= self.max_skew_s:
+                self._left_reading = self._right_reading = None
+                break
+            if left.timestamp < right.timestamp:
+                self._left_reading = None
+                self.dropped_left += 1
+            else:
+                self._right_reading = None
+                self.dropped_right += 1
+        else:
             return None
 
-        left = self._left_reading
-        right = self._right_reading
-
-        now = time.monotonic()
+        # Host receipt timestamps are not hardware-synchronized device times.
+        now = max(left.timestamp, right.timestamp)
 
         self._last_dual = DualPlateReading(
             left=left,
@@ -83,7 +119,7 @@ class DualWbbBackend(BoardBackend):
             left_beam_raw=0,
             right_beam_raw=0,
             timestamp=now,
-            device_timestamp_us=0,
+            device_timestamp_us=None,
         )
 
         # Remap each plate individually for orientation BEFORE combining.
@@ -98,7 +134,7 @@ class DualWbbBackend(BoardBackend):
             bottom_left=left.bottom_left + left.bottom_right,
             top_right=right.top_left + right.top_right,
             bottom_right=right.bottom_left + right.bottom_right,
-            timestamp=now,
+            timestamp=now, left_timestamp=left.timestamp, right_timestamp=right.timestamp,
         )
 
     @property

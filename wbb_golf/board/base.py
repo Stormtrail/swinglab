@@ -1,7 +1,7 @@
 """Base types and abstract backend for Wii Balance Board data."""
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 import time
 
@@ -35,7 +35,7 @@ def remap_for_orientation(
     """
     if orientation == BoardOrientation.LANDSCAPE:
         return reading
-    return SensorReading(
+    return replace(reading,
         top_left=reading.bottom_left,
         top_right=reading.top_left,
         bottom_left=reading.bottom_right,
@@ -51,7 +51,10 @@ class SensorReading:
     top_right: float
     bottom_left: float
     bottom_right: float
-    timestamp: float  # time.monotonic()
+    timestamp: float  # host monotonic seconds
+    left_timestamp: float | None = None
+    right_timestamp: float | None = None
+    device_timestamp_us: int | None = None
 
     @property
     def total(self) -> float:
@@ -78,7 +81,7 @@ class TareOffsets:
         and unclamped negatives cause asymmetric zeroing that produces phantom
         pressure readings on one side of the board (see SHA-36).
         """
-        return SensorReading(
+        return replace(reading,
             top_left=max(0.0, reading.top_left - self.top_left),
             top_right=max(0.0, reading.top_right - self.top_right),
             bottom_left=max(0.0, reading.bottom_left - self.bottom_left),

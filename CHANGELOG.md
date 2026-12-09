@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Pair fresh dual-board readings once within a provisional host-time skew
+  tolerance; preserve individual board/device timing and sensor precision in
+  CSV. Reject missing/invalid Wii HID factory calibration and remove unsupported
+  temperature compensation from the eight-byte sensor report.
+
 - Add an offline Trackman shot association utility for normalized, timezone-aware
   CSV imports. Match unique shot/impact pairs by UTC with configurable tolerance
   and known clock offset; flag ambiguous and unmatched shots in a separate report.

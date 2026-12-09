@@ -40,7 +40,6 @@ EXT_INIT_ADDR1 = 0xA400F0
 EXT_INIT_ADDR2 = 0xA400FB
 EXT_TYPE_ADDR = 0xA400FA    # 6 bytes — extension type identifier
 EXT_CALIB_ADDR = 0xA40024   # 24 bytes — calibration data
-EXT_TEMP_ADDR = 0xA40060    # 2 bytes — factory temperature reference
 
 # Balance Board extension type identifier
 BB_EXT_TYPE = bytes([0x00, 0x00, 0xA4, 0x20, 0x04, 0x02])
@@ -98,9 +97,9 @@ class HidBackend(BoardBackend):
         self._device: hid.device | None = None
         self._calibration: _BoardCalibration | None = None
         self._device_path = device_path
-        self._temp_ref: float = 0.0  # Factory reference temperature
 
     def open(self) -> None:
+        self._calibration = None
         self._device = hid.device()
         try:
             if self._device_path:
@@ -115,42 +114,43 @@ class HidBackend(BoardBackend):
                 f"({e})"
             ) from e
 
-        # Use blocking reads during init (with timeout)
-        self._device.set_nonblocking(0)
+        try:
+            # Use blocking reads during init (with timeout)
+            self._device.set_nonblocking(0)
 
-        # --- Initialize extension controller ---
-        self._write_register(EXT_INIT_ADDR1, b"\x55")
-        time.sleep(0.1)
-        self._write_register(EXT_INIT_ADDR2, b"\x00")
-        time.sleep(0.1)
+            # --- Initialize extension controller ---
+            self._write_register(EXT_INIT_ADDR1, b"\x55")
+            time.sleep(0.1)
+            self._write_register(EXT_INIT_ADDR2, b"\x00")
+            time.sleep(0.1)
 
-        # --- Verify it's a balance board (non-fatal) ---
-        ext_type = self._read_register(EXT_TYPE_ADDR, 6)
-        if ext_type and len(ext_type) == 6 and ext_type != BB_EXT_TYPE:
-            self.close()
-            raise RuntimeError(
-                "Connected Wiimote device is not a Balance Board. "
-                f"Extension type: {ext_type.hex()}"
-            )
+            # --- Verify it's a balance board (non-fatal) ---
+            ext_type = self._read_register(EXT_TYPE_ADDR, 6)
+            if ext_type and len(ext_type) == 6 and ext_type != BB_EXT_TYPE:
+                self.close()
+                raise RuntimeError(
+                    "Connected Wiimote device is not a Balance Board. "
+                    f"Extension type: {ext_type.hex()}"
+                )
 
-        # --- Read calibration data ---
-        cal_data = self._read_register(EXT_CALIB_ADDR, 24)
-        if cal_data and len(cal_data) >= 24:
+            # --- Read calibration data ---
+            cal_data = self._read_register(EXT_CALIB_ADDR, 24)
+            if not cal_data or len(cal_data) < 24:
+                raise RuntimeError("Balance Board factory calibration unavailable; reconnect before measuring")
             self._calibration = self._parse_calibration(cal_data)
 
-        # --- Read factory temperature reference ---
-        temp_data = self._read_register(EXT_TEMP_ADDR, 2)
-        if temp_data and len(temp_data) >= 2:
-            self._temp_ref = struct.unpack(">H", temp_data[:2])[0]
+            # Switch to non-blocking for normal operation
+            self._device.set_nonblocking(1)
 
-        # Switch to non-blocking for normal operation
-        self._device.set_nonblocking(1)
+            # Turn on LED 1 as visual feedback
+            self._send_report(bytes([RPT_LED, 0x10]))
 
-        # Turn on LED 1 as visual feedback
-        self._send_report(bytes([RPT_LED, 0x10]))
+            # Set reporting mode: continuous, buttons + 8 extension bytes
+            self._send_report(bytes([RPT_DATA_REPORTING, 0x04, RPT_IN_BTN_EXT8]))
 
-        # Set reporting mode: continuous, buttons + 8 extension bytes
-        self._send_report(bytes([RPT_DATA_REPORTING, 0x04, RPT_IN_BTN_EXT8]))
+        except Exception:
+            self.close()
+            raise
 
     def _send_report(self, data: bytes) -> None:
         """Send an output report to the Wiimote.
@@ -233,6 +233,8 @@ class HidBackend(BoardBackend):
         # vals[0..3] = 0kg:  TR, BR, TL, BL
         # vals[4..7] = 17kg: TR, BR, TL, BL
         # vals[8..11] = 34kg: TR, BR, TL, BL
+        if any(not vals[i] < vals[i+4] < vals[i+8] for i in range(4)):
+            raise ValueError("Invalid Balance Board factory calibration points")
         return _BoardCalibration(
             top_right=_CalibrationData(vals[0], vals[4], vals[8]),
             bottom_right=_CalibrationData(vals[1], vals[5], vals[9]),
@@ -287,37 +289,15 @@ class HidBackend(BoardBackend):
         ext = data[3:11]
         tr, br, tl, bl = struct.unpack(">HHHH", bytes(ext))
 
-        if self._calibration:
-            kg_tl = _interpolate_kg(tl, self._calibration.top_left)
-            kg_tr = _interpolate_kg(tr, self._calibration.top_right)
-            kg_bl = _interpolate_kg(bl, self._calibration.bottom_left)
-            kg_br = _interpolate_kg(br, self._calibration.bottom_right)
-
-            # Temperature compensation: correct for drift from factory reference.
-            # The board stores a reference temp at 0xA40060. Current board temp
-            # is embedded in the raw sensor report byte 2 (extension offset).
-            # Correction: ~0.07% per °C deviation from reference.
-            if self._temp_ref > 0:
-                board_temp = ext[7]  # Current temp from extension data
-                delta = board_temp - self._temp_ref
-                correction = 1.0 - 0.0007 * delta
-                correction = max(0.98, min(1.02, correction))  # clamp ±2%
-                kg_tl *= correction
-                kg_tr *= correction
-                kg_bl *= correction
-                kg_br *= correction
-
-            return SensorReading(
-                top_left=kg_tl, top_right=kg_tr,
-                bottom_left=kg_bl, bottom_right=kg_br,
-                timestamp=time.monotonic(),
-            )
-        else:
-            # Fallback: return raw values if calibration wasn't read
-            return SensorReading(
-                top_left=float(tl),
-                top_right=float(tr),
-                bottom_left=float(bl),
-                bottom_right=float(br),
-                timestamp=time.monotonic(),
-            )
+        if self._calibration is None:
+            return None
+        # The eight extension bytes are four 16-bit load values. There is
+        # no independent temperature field in this report. Apply only the
+        # verified three-point sensor interpolation until hardware validation.
+        return SensorReading(
+            top_left=_interpolate_kg(tl, self._calibration.top_left),
+            top_right=_interpolate_kg(tr, self._calibration.top_right),
+            bottom_left=_interpolate_kg(bl, self._calibration.bottom_left),
+            bottom_right=_interpolate_kg(br, self._calibration.bottom_right),
+            timestamp=time.monotonic(),
+        )

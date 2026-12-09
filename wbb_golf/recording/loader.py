@@ -23,6 +23,9 @@ def load_recording(path: str) -> list[CoPSample | InvalidCoPSample]:
                 top_left=tl, top_right=tr,
                 bottom_left=bl, bottom_right=br,
                 timestamp=float(row["timestamp"]),
+                left_timestamp=float(row["left_timestamp"]) if row.get("left_timestamp") else None,
+                right_timestamp=float(row["right_timestamp"]) if row.get("right_timestamp") else None,
+                device_timestamp_us=int(row["device_timestamp_us"]) if row.get("device_timestamp_us") else None,
             )
 
             if row.get("cop_valid") == "0":

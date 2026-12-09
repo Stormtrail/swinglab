@@ -34,7 +34,7 @@ class DualPlateReading:
     left_beam_raw: int        # HX711 raw count, left foot
     right_beam_raw: int       # HX711 raw count, right foot
     timestamp: float          # time.monotonic()
-    device_timestamp_us: int  # ESP32 micros()
+    device_timestamp_us: int | None  # ESP32 micros(), absent for Bluetooth pairs
 
 
 @dataclass
@@ -176,7 +176,8 @@ class SerialBackend(BoardBackend):
             bottom_left=left.bottom_left + left.bottom_right,
             top_right=right.top_left + right.top_right,
             bottom_right=right.bottom_left + right.bottom_right,
-            timestamp=dual.timestamp,
+            timestamp=dual.timestamp, left_timestamp=left.timestamp,
+            right_timestamp=right.timestamp, device_timestamp_us=dual.device_timestamp_us,
         )
 
     def _read_dual(self) -> DualPlateReading | None:

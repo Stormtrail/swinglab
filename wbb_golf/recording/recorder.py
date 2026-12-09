@@ -36,6 +36,7 @@ COLUMNS = [
     "compression_ratio", "compression_angle_deg",
     "torque_nm",
     "cop_valid", "invalid_reason",
+    "left_timestamp", "right_timestamp", "device_timestamp_us",
 ]
 
 
@@ -101,6 +102,9 @@ class SwingRecorder:
                 raw_br=sample.raw.bottom_right,
                 cop_valid=0,
                 invalid_reason=sample.reason,
+                left_timestamp=sample.raw.left_timestamp,
+                right_timestamp=sample.raw.right_timestamp,
+                device_timestamp_us=sample.raw.device_timestamp_us,
             )
             self._writer.writerow([row[column] for column in COLUMNS])
             return
@@ -113,10 +117,8 @@ class SwingRecorder:
             f"{sample.pct_right:.1f}",
             f"{sample.pct_front:.1f}",
             f"{sample.pct_back:.1f}",
-            f"{sample.raw.top_left:.0f}",
-            f"{sample.raw.top_right:.0f}",
-            f"{sample.raw.bottom_left:.0f}",
-            f"{sample.raw.bottom_right:.0f}",
+            sample.raw.top_left, sample.raw.top_right,
+            sample.raw.bottom_left, sample.raw.bottom_right,
             f"{sample.left_kg:.2f}",
             f"{sample.right_kg:.2f}",
             f"{sample.left_pct_front:.1f}",
@@ -127,6 +129,7 @@ class SwingRecorder:
             f"{compression.angle_deg:.1f}" if compression else "",
             f"{torque.torque_nm:.3f}" if torque else "",
             1, "",
+            sample.raw.left_timestamp, sample.raw.right_timestamp, sample.raw.device_timestamp_us,
         ])
 
     def add_event(self, kind: str, source: str, timestamp: float,
