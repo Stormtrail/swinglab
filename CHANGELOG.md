@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add an offline Trackman shot association utility for normalized, timezone-aware
+  CSV imports. Match unique shot/impact pairs by UTC with configurable tolerance
+  and known clock offset; flag ambiguous and unmatched shots in a separate report.
+
 - Save recording synchronization sidecars with UTC/monotonic clock anchors,
   sample coverage, estimated pressure impacts, timestamped trigger receipts,
   launch-monitor receipt IDs, and per-video capture timestamps. Prevent
