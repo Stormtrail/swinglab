@@ -1583,7 +1583,7 @@ class MainWindow(QMainWindow):
         if isinstance(self._backend, SimulatorBackend) and self._backend.is_open:
             # The simulator's reference load is known; its cycling swing
             # does not contain a full second of quiet address.
-            self._bw_norm.calibrate(4 * self._backend.BASE_LOAD)
+            self._bw_norm.calibrate(self._backend.bodyweight_kg)
 
     def _apply_profile(self, profile) -> None:
         """Push profile settings into the analyzer and collector."""

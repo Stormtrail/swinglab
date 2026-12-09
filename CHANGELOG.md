@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Generate synthetic readings on a deterministic 100 Hz time grid, independent
+  of polling cadence. Retain the original 80 kg constant-load baseline and add
+  configurable bodyweight, mirrored handedness, and illustrative dynamic
+  driver, iron, chip, and putt profiles for repeatable testing.
+
 - Establish physical bodyweight from a stable window of address-phase loads;
   clear incomplete windows on invalid readings and reset on golfer/connection
   changes. Use the simulator's known reference load. Keep the per-sensor drift

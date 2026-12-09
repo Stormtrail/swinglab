@@ -29,6 +29,9 @@ pip install -r requirements.txt[nova]    # Nova launch monitor support
 
 ```bash
 python run.py --simulate
+# Repeatable dynamic test swing with a 100 kg golfer:
+python run.py --simulate --simulate-bodyweight-kg 100 --simulate-profile driver
+# Optional: --simulate-handedness left to mirror pressure shifts.
 ```
 
 This launches with synthetic force data so you can explore every panel, record, and review without any hardware connected.

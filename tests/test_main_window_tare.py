@@ -66,7 +66,7 @@ def test_simulator_preserves_generated_load_on_startup_and_manual_tare(window, m
         now += 0.02
         MainWindow._tick(window)
 
-    assert window._cop_calc.compute.call_count == 61
+    assert window._cop_calc.compute.call_count == 121
     for call in window._cop_calc.compute.call_args_list:
         reading = call.args[0]
         assert reading.total == pytest.approx(4 * simulator.BASE_LOAD)
