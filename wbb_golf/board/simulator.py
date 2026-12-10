@@ -71,8 +71,15 @@ class SimulatorBackend(BoardBackend):
         timestamp = self._start_time + self._next_sample / self.SAMPLE_RATE_HZ
         if timestamp > time.monotonic() + 1e-9:
             return None
-        phase = (self._next_sample % self._samples_per_cycle) / self._samples_per_cycle
+        sample = self.reading_at(self._next_sample, timestamp)
         self._next_sample += 1
+        return sample
+
+    def reading_at(self, index: int, timestamp: float | None = None) -> SensorReading:
+        """Deterministic, side-effect-free sample for synchronized previews."""
+        if timestamp is None:
+            timestamp = index / self.SAMPLE_RATE_HZ
+        phase = (index % self._samples_per_cycle) / self._samples_per_cycle
 
         if self.profile == "baseline":
             # Preserve the original periodic pressure-shift shape and scale.

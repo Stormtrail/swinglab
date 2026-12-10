@@ -238,6 +238,11 @@ class SettingsDialog(QDialog):
             about_layout.addLayout(build_row)
         layout.addWidget(about_group)
 
+        # Explore alternative views without connecting a physical board.
+        preview = QPushButton("Visualization Preview…")
+        preview.clicked.connect(self._open_visualization_preview)
+        dialog_layout.addWidget(preview)
+
         # ── Close button ──
         close_row = QHBoxLayout()
         close_row.addStretch()
@@ -253,6 +258,10 @@ class SettingsDialog(QDialog):
                     dialog_layout.contentsMargins().right() +
                     scroll.verticalScrollBar().sizeHint().width())
         fit_dialog(self, width, 600)
+
+    def _open_visualization_preview(self) -> None:
+        from .visualization_gallery import VisualizationGallery
+        VisualizationGallery(self).exec()
 
     def _apply_theme(self):
         t = theme.current_theme()

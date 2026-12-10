@@ -374,10 +374,18 @@ class DashboardContainer(QMainWindow):
             action.toggled.connect(dock.setVisible)
 
         menu.addSeparator()
+        gallery_action = QAction("Visualization Preview…", self)
+        gallery_action.triggered.connect(self.open_visualization_gallery)
+        menu.addAction(gallery_action)
         reset_action = QAction("Reset Layout", self)
         reset_action.triggered.connect(self.reset_layout)
         menu.addAction(reset_action)
         menu.exec(event.globalPos())
+
+    def open_visualization_gallery(self) -> None:
+        from .visualization_gallery import VisualizationGallery
+        dialog = VisualizationGallery(self)
+        dialog.exec()
 
     # --- Layout persistence ---
 

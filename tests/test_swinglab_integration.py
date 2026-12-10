@@ -477,3 +477,16 @@ def test_visual_selector_preserves_classic_and_recording_mode(make_window, qt_ap
     assert panel.key == "vertical"
     panel.select("pressure_map")
     assert panel.stack.currentWidget() is dash._pressure_line
+
+def test_gallery_uses_one_sample_for_all_views(qt_app, monkeypatch):
+    import wbb_golf.ui.visualization_gallery as gallery
+    seen = []
+    monkeypatch.setattr(gallery, "feed_visual", lambda widget, key, sample, phase: seen.append((key, sample, phase)))
+    dialog = gallery.VisualizationGallery()
+    dialog.timer.stop()
+    seen.clear()
+    dialog.advance()
+    assert len(seen) == len(gallery.VISUALS)
+    assert len({id(item[1]) for item in seen}) == 1
+    assert len({item[2] for item in seen}) == 1
+    dialog.reject()
