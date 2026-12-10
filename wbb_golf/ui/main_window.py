@@ -932,6 +932,8 @@ class MainWindow(QMainWindow):
         compression_result = None
         for entry in entries:
             if isinstance(entry, InvalidCoPSample):
+                self._viz_tabs.mark_invalid(entry.timestamp)
+                sample = None  # never render a stale earlier valid point after a gap
                 self._bw_norm.interrupt()
                 self._velocity_calc.reset()
                 self._cop_stability.interrupt()
@@ -1423,13 +1425,13 @@ class MainWindow(QMainWindow):
         # Sync force data visualization to the current video frame
         sample = self._force_sample_for_frame(current, total)
         if sample is not None:
-            # Restamp to wall-clock time so trail rendering works
+            # Preserve capture time: visual gaps and backwards seeks are meaningful.
             sample = CoPSample(
                 cop_x=sample.cop_x, cop_y=sample.cop_y,
                 total_kg=sample.total_kg,
                 pct_left=sample.pct_left, pct_right=sample.pct_right,
                 pct_front=sample.pct_front, pct_back=sample.pct_back,
-                timestamp=time.monotonic(),
+                timestamp=sample.timestamp,
                 raw=sample.raw,
                 left_kg=sample.left_kg, right_kg=sample.right_kg,
                 left_pct_front=sample.left_pct_front,
@@ -1441,6 +1443,12 @@ class MainWindow(QMainWindow):
             phase = SwingPhase.IDLE
             self._viz_tabs.update(sample, phase)
             self._weight_bars.update_data(sample)
+        else:
+            target = self._review_ctrl.current_timestamp if self._review_ctrl else None
+            if target is not None:
+                self._viz_tabs.mark_invalid(target)
+            else:
+                self._viz_tabs.clear_all()
 
     def _force_sample_for_frame(self, frame_index: int, total_frames: int):
         """Map a video frame index to the corresponding force data sample."""

@@ -94,7 +94,17 @@ class VerticalLoadWidget(pg.PlotWidget):
             self._points.popleft()
         if self.isVisible():
             times, loads = zip(*self._points)
-            self._line.setData([t - times[0] for t in times], loads)
+            self._line.setData([t - times[0] for t in times], loads, connect='finite')
+
+    def mark_gap(self, timestamp):
+        if self._points and timestamp < self._points[-1][0]:
+            self.clear_data()
+        self._points.append((timestamp, float("nan")))
+        while self._points and self._points[0][0] < timestamp - 10:
+            self._points.popleft()
+        if self.isVisible():
+            times, loads = zip(*self._points)
+            self._line.setData([t - times[0] for t in times], loads, connect="finite")
 
     def clear_data(self):
         self._points.clear()

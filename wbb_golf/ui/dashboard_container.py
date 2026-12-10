@@ -659,6 +659,10 @@ class DashboardContainer(QMainWindow):
         for panel in self._visual_panels.values():
             panel.update_sample(sample, phase)
 
+    def mark_invalid(self, timestamp):
+        for panel in self._visual_panels.values():
+            panel.mark_gap(timestamp)
+
     def update_camera(self, camera_id: str, pose_frame, pose_result=None) -> None:
         """Route a frame to the correct camera tab and skeleton view."""
         tab = self._camera_tabs.get(camera_id)

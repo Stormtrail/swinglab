@@ -46,6 +46,7 @@ class VisualPanel(QWidget):
         self.default = default
         self._widgets = {}
         self._last = None
+        self._last_timestamp = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
@@ -84,13 +85,31 @@ class VisualPanel(QWidget):
         self.selection_changed.emit(key)
 
     def update_sample(self, sample, phase):
+        if self._last_timestamp is not None:
+            if sample.timestamp < self._last_timestamp:
+                self.clear_data()
+            elif sample.timestamp - self._last_timestamp > .1:
+                self.mark_gap(self._last_timestamp + .1)
+        self._last_timestamp = sample.timestamp
         self._last = (sample, phase)
         # Existing views retain history while hidden; each alternative is created
         # lazily so selecting another view does not create a second data source.
         for key, widget in self._widgets.items():
             feed_visual(widget, key, sample, phase)
 
+    def mark_gap(self, timestamp):
+        self._last = None
+        self._last_timestamp = timestamp
+        for widget in self._widgets.values():
+            if hasattr(widget, "mark_gap"):
+                widget.mark_gap(timestamp)
+            else:
+                # Spatial trails and instantaneous readouts must not bridge
+                # invalid data or continue displaying a stale pressure map.
+                widget.clear_data()
+
     def clear_data(self):
         self._last = None
+        self._last_timestamp = None
         for widget in self._widgets.values():
             widget.clear_data()

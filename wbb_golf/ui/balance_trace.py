@@ -78,8 +78,27 @@ class BalanceTraceWidget(pg.PlotWidget):
         if not self.isVisible():
             return
 
-        self._left_line.setData(self._times, self._left_y)
-        self._right_line.setData(self._times, self._right_y)
+        self._left_line.setData(self._times, self._left_y, connect='finite')
+        self._right_line.setData(self._times, self._right_y, connect='finite')
+
+    def mark_gap(self, timestamp):
+        if self._t0 is None:
+            self._t0 = timestamp
+        t = timestamp - self._t0
+        if self._times and t < self._times[-1]:
+            self.clear_data()
+            self._t0 = timestamp
+            t = 0.0
+        self._times.append(t)
+        self._left_y.append(float("nan"))
+        self._right_y.append(float("nan"))
+        while len(self._times) > self.MAX_POINTS or (self._times and self._times[0] < t - self.WINDOW_SECONDS):
+            self._times.pop(0)
+            self._left_y.pop(0)
+            self._right_y.pop(0)
+        if self.isVisible():
+            self._left_line.setData(self._times, self._left_y, connect="finite")
+            self._right_line.setData(self._times, self._right_y, connect="finite")
 
     def clear_data(self) -> None:
         self._times.clear()

@@ -547,3 +547,26 @@ def test_board_assignment_waits_for_fresh_unloaded_pairs(qt_app):
         if t < 5:
             assert dialog.result() != BoardAssignDialog.DialogCode.Accepted
     assert dialog.result() == BoardAssignDialog.DialogCode.Accepted
+
+def test_all_history_visuals_break_at_invalid_sample(make_window, qt_app):
+    import math
+    from wbb_golf.processing.swing import SwingPhase
+    window = make_window(SimulatorBackend())
+    dash = window._viz_tabs
+    panel = dash._visual_panels["lop"]
+    calc = CoPCalculator()
+    for key in ("pressure", "balance", "vertical", "pressure_map", "heat_distribution", "foot_load", "quadrants"):
+        panel.select(key)
+    dash.update(calc.compute(SensorReading(20,20,20,20,1.0)), SwingPhase.ADDRESS)
+    dash.mark_invalid(1.01)
+    for key in ("pressure", "balance"):
+        widget = panel._widgets[key]
+        arr = widget._left_pct if key == "pressure" else widget._left_y
+        assert math.isnan(arr[-1])
+    assert math.isnan(panel._widgets["vertical"]._points[-1][1])
+    assert not panel._widgets["pressure_map"]._trail_ts
+    assert panel._widgets["foot_load"]._labels[0].text() == "Left: —"
+    dash.update(calc.compute(SensorReading(30,20,30,20,1.02)), SwingPhase.ADDRESS)
+    assert math.isnan(panel._widgets["pressure"]._left_pct[-2])
+    assert math.isnan(panel._widgets["vertical"]._points[-2][1])
+    assert panel._widgets["pressure_map"]._trail_ts == [1.02]
