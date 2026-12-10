@@ -44,6 +44,8 @@ class CameraPanel(QWidget):
         ph_layout = QVBoxLayout(self._placeholder)
         ph_layout.setAlignment(Qt.AlignCenter)
         self._placeholder_label = QLabel("Camera controls")
+        self._placeholder_label.setWordWrap(True)
+        self._placeholder_label.setAlignment(Qt.AlignCenter)
         ph_layout.addWidget(self._placeholder_label, alignment=Qt.AlignCenter)
         body.addWidget(self._placeholder, stretch=1)
 

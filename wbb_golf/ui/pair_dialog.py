@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 
 from . import theme
+from .responsive_layout import scrollable_body, fit_dialog
 
 
 class PairDialog(QDialog):
@@ -23,6 +24,7 @@ class PairDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
+        body = scrollable_body(layout)
 
         self._pin_text = ""  # store raw PIN for clipboard
         self._pin_bytes = b""  # store raw PIN bytes
@@ -33,6 +35,7 @@ class PairDialog(QDialog):
 
         self._pin_label = QLabel("Detecting Bluetooth adapter...")
         self._pin_label.setAlignment(Qt.AlignCenter)
+        self._pin_label.setWordWrap(True)
         pin_font = QFont("Consolas", 28, QFont.Bold)
         self._pin_label.setFont(pin_font)
         self._pin_label.setStyleSheet("color: #66ccff; padding: 12px;")
@@ -49,7 +52,7 @@ class PairDialog(QDialog):
         copy_btn.clicked.connect(self._copy_pin)
         pin_layout.addWidget(copy_btn, alignment=Qt.AlignCenter)
 
-        layout.addWidget(pin_group)
+        body.addWidget(pin_group)
 
         # --- Manual MAC entry fallback ---
         manual_group = QGroupBox("Manual Entry (if auto-detect fails)")
@@ -65,7 +68,7 @@ class PairDialog(QDialog):
         calc_btn.clicked.connect(self._on_manual_calc)
         manual_layout.addWidget(calc_btn)
 
-        layout.addWidget(manual_group)
+        body.addWidget(manual_group)
 
         # --- Instructions ---
         steps_group = QGroupBox("Pairing Steps")
@@ -85,7 +88,7 @@ class PairDialog(QDialog):
             lbl.setStyleSheet("padding: 2px 0;")
             steps_layout.addWidget(lbl)
 
-        layout.addWidget(steps_group)
+        body.addWidget(steps_group)
 
         # --- Action buttons ---
         btn_layout = QHBoxLayout()
@@ -107,6 +110,7 @@ class PairDialog(QDialog):
 
         # --- Auto-detect MAC on open ---
         self._detect_mac()
+        fit_dialog(self, 600, 640)
 
     def apply_theme(self) -> None:
         t = theme.current_theme()

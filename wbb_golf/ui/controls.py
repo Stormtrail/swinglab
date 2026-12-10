@@ -1,9 +1,10 @@
 """Control panel with Record, Playback, and Settings buttons."""
 
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QPushButton, QLabel, QComboBox
+from PySide6.QtWidgets import QWidget, QPushButton, QLabel, QComboBox
 from PySide6.QtCore import Signal, Qt
 
 from . import theme
+from .responsive_layout import FlowLayout
 
 
 class ControlsWidget(QWidget):
@@ -21,8 +22,7 @@ class ControlsWidget(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
+        layout = FlowLayout(self)
 
         # Brand label
         self._brand = QLabel("Shanktuary Swing Lab")
@@ -70,11 +70,6 @@ class ControlsWidget(QWidget):
         self._obs_btn.clicked.connect(self.obs_clicked.emit)
         layout.addWidget(self._obs_btn)
 
-        # Separator
-        sep = QLabel("|")
-        sep.setStyleSheet("color: #555; padding: 0 4px;")
-        layout.addWidget(sep)
-
         self._settings_btn = QPushButton("Settings")
         self._settings_btn.setCursor(Qt.PointingHandCursor)
         self._settings_btn.setToolTip("Settings")
@@ -93,19 +88,34 @@ class ControlsWidget(QWidget):
         layout.addWidget(self._theme_combo)
 
         self._status = QLabel("Disconnected")
-        self._status.setStyleSheet("color: gray; padding-left: 10px;")
-        layout.addWidget(self._status, stretch=1)
+        self._status.setMaximumWidth(340)
+        self._status_full_text = "Disconnected"
+        self._status_color = "gray"
+        layout.addWidget(self._status)
 
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
 
     def set_status(self, text: str, color: str = "gray") -> None:
-        self._status.setText(text)
-        self._status.setStyleSheet(f"color: {color}; padding-left: 10px;")
+        self._status_full_text = text
+        self._status.setToolTip(text)
+        self._status_color = color
+        self._apply_status_theme()
+        self.updateGeometry()
+
+    def _apply_status_theme(self) -> None:
+        color = theme.readable_color(self._status_color, theme.current_theme()["window_bg"])
+        self._status.setStyleSheet(f"color: {color}; padding: 2px 4px;")
+        self._status.setText(self._status.fontMetrics().elidedText(
+            self._status_full_text, Qt.TextElideMode.ElideMiddle, 320))
 
     def _on_details_toggle(self, checked: bool) -> None:
-        self._details_btn.setText("Hide Details" if checked else "Show Details")
+        self.set_details_visible(checked)
         self.details_clicked.emit(checked)
+
+    def set_details_visible(self, visible: bool) -> None:
+        self._details_btn.setChecked(visible)
+        self._details_btn.setText("Hide Details" if visible else "Show Details")
 
     def set_recording(self, active: bool) -> None:
         """Disable the Recording button while in recording mode."""
@@ -180,3 +190,4 @@ class ControlsWidget(QWidget):
             f"QPushButton:hover {{ background: #3a8e3a; }}"
         )
         self._profile_combo.setStyleSheet(combo_style)
+        self._apply_status_theme()

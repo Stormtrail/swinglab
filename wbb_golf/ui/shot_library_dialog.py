@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from . import theme
+from .responsive_layout import FlowLayout, fit_dialog
 from ..recording.recorder import get_data_dir
 
 
@@ -77,7 +78,7 @@ class ShotLibraryDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Shot Library")
-        self.setMinimumSize(720, 420)
+        self.setMinimumSize(520, 300)
         self.setModal(True)
 
         self._selected_csv: str | None = None
@@ -149,11 +150,10 @@ class ShotLibraryDialog(QDialog):
             layout.addWidget(empty)
 
         # Buttons
-        btn_row = QHBoxLayout()
+        btn_row = FlowLayout(margin=0)
         trackman_btn = QPushButton("Associate Trackman CSV...")
         trackman_btn.clicked.connect(self._open_trackman)
         btn_row.addWidget(trackman_btn)
-        btn_row.addStretch()
 
         browse_btn = QPushButton("Browse CSV...")
         browse_btn.setToolTip("Open a CSV file directly")
@@ -168,6 +168,7 @@ class ShotLibraryDialog(QDialog):
         layout.addLayout(btn_row)
 
         self._apply_theme()
+        fit_dialog(self, 860, 520)
 
         # Select first row by default
         if self._entries:

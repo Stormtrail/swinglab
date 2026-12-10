@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal
 
 from ..obs.server import METRIC_CATALOG, DEFAULT_VISIBLE, OBSOverlayServer
+from .responsive_layout import fit_dialog
 
 
 class OBSSettingsDialog(QDialog):
@@ -21,7 +22,7 @@ class OBSSettingsDialog(QDialog):
 
         self.setWindowTitle("OBS Overlay Settings")
         self.setMinimumWidth(350)
-        self.setMinimumHeight(340)
+        self.setMinimumHeight(300)
         self.resize(440, 500)
         self.setSizeGripEnabled(True)
 
@@ -90,6 +91,7 @@ class OBSSettingsDialog(QDialog):
         layout.addLayout(btn_row)
 
         self._update_server_ui()
+        fit_dialog(self, 520, 500)
 
     def _update_server_ui(self) -> None:
         running = self._obs.is_running

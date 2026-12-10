@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import theme
+from .responsive_layout import fit_dialog
 
 _RESOLUTIONS = [
     (640, 480),
@@ -40,7 +41,7 @@ class CameraSettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Camera Settings")
         self.setMinimumWidth(340)
-        self.setMinimumHeight(360)
+        self.setMinimumHeight(300)
         self.resize(420, 520)
         self.setSizeGripEnabled(True)
 
@@ -104,6 +105,7 @@ class CameraSettingsDialog(QDialog):
 
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
+        fit_dialog(self, 420, 520)
 
     def _select_matching_preset(self, w: int, h: int, fps: float,
                                rotation: int = 0) -> None:

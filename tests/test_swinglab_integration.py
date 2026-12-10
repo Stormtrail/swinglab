@@ -305,3 +305,55 @@ def test_auto_capture_uses_shared_finalization_and_preroll(make_window, clock):
     assert metadata["events"][0]["source"] == "audio_threshold"
     assert window._recorder is None
     assert window._cop_preroll is not None
+
+def test_responsive_dashboard_matrix(make_window, qt_app, monkeypatch):
+    """Real Qt layout, including every theme and a small effective viewport."""
+    from PySide6.QtGui import QFont, QFontDatabase
+    from PySide6.QtWidgets import QPushButton, QStyle, QStyleOptionButton
+    from wbb_golf.ui import theme
+    from wbb_golf.ui.metric_registry import METRIC_REGISTRY
+
+    previous_font = qt_app.font()
+    previous_mode = theme.current_mode()
+    monkeypatch.setattr(theme, "_save", lambda: None)
+    if os.name == "nt":
+        QFontDatabase.addApplicationFont("C:/Windows/Fonts/segoeui.ttf")
+        QFontDatabase.addApplicationFont("C:/Windows/Fonts/segoeuib.ttf")
+        qt_app.setFont(QFont("Segoe UI", 9))
+    window = make_window(SimulatorBackend())
+    window.show()
+    try:
+        for mode in theme.available_themes():
+            theme.set_mode(mode)
+            for width, height in [(640, 360), (900, 600), (960, 540), (1280, 720), (1920, 1080)]:
+                window.resize(width, height)
+                for _ in range(3):
+                    qt_app.processEvents()
+                assert window.width() == width and window.height() == height
+                for button in window._controls.findChildren(QPushButton):
+                    if button.isVisible() and button.text():
+                        option = QStyleOptionButton()
+                        button.initStyleOption(option)
+                        rect = button.style().subElementRect(QStyle.SE_PushButtonContents, option, button)
+                        assert rect.width() >= button.fontMetrics().horizontalAdvance(button.text()), button.text()
+                        assert rect.height() >= button.fontMetrics().height(), button.text()
+                colors = theme.current_theme()
+                for color in ("white", "#00cc66", "#cc3333", "orange", "gray"):
+                    assert theme.contrast_ratio(theme.readable_color(color, colors["panel_bg"]), colors["panel_bg"]) >= 4.5
+        window.resize(640, 360)
+        metrics = window._key_metrics
+        metrics.rebuild(list(METRIC_REGISTRY))
+        for _ in range(3):
+            qt_app.processEvents()
+        assert window.width() == 640
+        assert metrics._scroll.horizontalScrollBar().maximum() > 0
+        metrics._scroll.ensureWidgetVisible(metrics._cells[-1][1])
+        assert metrics._scroll.horizontalScrollBar().value() > 0
+        assert window._viz_tabs._compact_dock_state is not None
+        window.resize(1280, 720)
+        for _ in range(3):
+            qt_app.processEvents()
+        assert window._viz_tabs._compact_dock_state is None
+    finally:
+        theme.set_mode(previous_mode)
+        qt_app.setFont(previous_font)

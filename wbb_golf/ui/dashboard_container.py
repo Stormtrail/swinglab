@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QPushButton,
 )
 from PySide6.QtGui import QAction
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QTimer
 
 from ..processing.cop import CoPSample
 from ..processing.swing import SwingPhase
@@ -145,6 +145,7 @@ class DashboardContainer(QMainWindow):
         # Must not be zero-size or Qt has no area for dock drop-zone indicators.
         placeholder = QWidget()
         placeholder.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        placeholder.setMaximumHeight(4)
         self.setCentralWidget(placeholder)
 
         # Create all visualization widgets
@@ -204,6 +205,8 @@ class DashboardContainer(QMainWindow):
 
         # Saved dock state for recording mode restore
         self._saved_dock_state = None
+        self._compact_dock_state = None
+        self._compact_update_pending = False
 
         # Apply default layout
         self._apply_default_layout()
@@ -277,7 +280,47 @@ class DashboardContainer(QMainWindow):
             f"  border: 1px solid {t['border']};"
             f"  padding: 3px;"
             f"}}"
+            f"QTabBar::tab {{ background: {t['surface']}; color: {t['text']};"
+            f" border: 1px solid {t['border']}; padding: 5px 8px; }}"
+            f"QTabBar::tab:selected {{ background: {t['button_bg']}; }}"
         )
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._schedule_compact_update()
+
+    def _schedule_compact_update(self) -> None:
+        if not self._compact_update_pending:
+            self._compact_update_pending = True
+            QTimer.singleShot(0, self._sync_compact_layout)
+
+    def _sync_compact_layout(self) -> None:
+        self._compact_update_pending = False
+        if self._recording_mode_active:
+            return
+        # In a short or narrow viewport, keep one analysis panel usable.
+        # Preserve the user's normal dock layout and restore it when enlarged.
+        compact = self.height() < 250 or self.width() < 650
+        if compact and self._compact_dock_state is None:
+            docks = [dock for dock in self._all_docks
+                     if not dock.isFloating() and not dock.isHidden()]
+            if len(docks) < 2:
+                return
+            self._compact_dock_state = self.saveState()
+            first = docks[0]
+            self.addDockWidget(Qt.TopDockWidgetArea, first)
+            for dock in docks[1:]:
+                self.addDockWidget(Qt.TopDockWidgetArea, dock)
+                self.tabifyDockWidget(first, dock)
+            first.raise_()
+        elif self._compact_dock_state is not None and self.height() >= 280 and self.width() >= 680:
+            self._leave_compact_layout()
+
+    def _leave_compact_layout(self) -> None:
+        if self._compact_dock_state is not None:
+            state = self._compact_dock_state
+            self._compact_dock_state = None
+            self.restoreState(state)
 
     # --- Global overlay broadcast (sidebar → all cameras + skeleton view) ---
 
@@ -328,10 +371,11 @@ class DashboardContainer(QMainWindow):
 
     def save_layout(self) -> None:
         """Save the current dock layout to disk."""
-        save_dashboard_layout(self.saveState())
+        save_dashboard_layout(self._compact_dock_state if self._compact_dock_state is not None else self.saveState())
 
     def reset_layout(self) -> None:
         """Delete saved layout and reapply the default arrangement."""
+        self._leave_compact_layout()
         delete_dashboard_layout()
         # Un-float, remove, and re-dock everything
         for dock in self._all_docks:
@@ -341,6 +385,7 @@ class DashboardContainer(QMainWindow):
         # Ensure all are visible
         for dock in self._all_docks:
             dock.setVisible(True)
+        self._schedule_compact_update()
 
     # --- Camera panel property ---
 
@@ -352,6 +397,7 @@ class DashboardContainer(QMainWindow):
 
     def add_camera_tab(self, camera_id: str, label: str) -> CameraTabWidget:
         """Open a camera in its own dock widget. Returns the tab widget."""
+        self._leave_compact_layout()
         tab = CameraTabWidget(camera_id=camera_id)
         tab.setMinimumSize(80, 60)
 
@@ -376,10 +422,12 @@ class DashboardContainer(QMainWindow):
         self._camera_tabs[camera_id] = tab
         self._camera_docks[camera_id] = dock
         self._all_docks.append(dock)
+        self._schedule_compact_update()
         return tab
 
     def remove_camera_tab(self, camera_id: str) -> None:
         """Remove a camera tab and its dock widget."""
+        self._leave_compact_layout()
         self._camera_tabs.pop(camera_id, None)
         self._frame_buffers.pop(camera_id, None)
         dock = self._camera_docks.pop(camera_id, None)
@@ -388,6 +436,7 @@ class DashboardContainer(QMainWindow):
                 self._all_docks.remove(dock)
             self.removeDockWidget(dock)
             dock.deleteLater()
+        self._schedule_compact_update()
 
     def get_camera_tab(self, camera_id: str) -> CameraTabWidget | None:
         return self._camera_tabs.get(camera_id)
@@ -463,6 +512,7 @@ class DashboardContainer(QMainWindow):
     def enter_recording_mode(self) -> RecordingModeView:
         """Switch to dedicated recording-mode layout."""
         self._recording_mode_active = True
+        self._leave_compact_layout()
 
         # Save current dock state for restoration
         self._saved_dock_state = self.saveState()
@@ -525,6 +575,7 @@ class DashboardContainer(QMainWindow):
         # Reset central widget to minimal placeholder
         placeholder = QWidget()
         placeholder.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        placeholder.setMaximumHeight(4)
         self.setCentralWidget(placeholder)
 
         # Tear down recording view
@@ -537,6 +588,7 @@ class DashboardContainer(QMainWindow):
         if self._saved_dock_state is not None:
             self.restoreState(self._saved_dock_state)
             self._saved_dock_state = None
+        self._schedule_compact_update()
 
     @property
     def recording_view(self) -> RecordingModeView | None:

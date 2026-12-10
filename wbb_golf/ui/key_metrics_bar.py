@@ -2,7 +2,7 @@
 
 import time
 
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QFrame, QMenu
+from PySide6.QtWidgets import QWidget, QHBoxLayout, QVBoxLayout, QLabel, QFrame, QMenu, QScrollArea, QSizePolicy
 from PySide6.QtGui import QAction, QFont, QFontMetrics
 from PySide6.QtCore import Qt
 
@@ -26,6 +26,7 @@ class MetricCell(QWidget):
 
         self._name_label = QLabel(label)
         self._name_label.setAlignment(Qt.AlignCenter)
+        self._name_label.setWordWrap(True)
         layout.addWidget(self._name_label)
 
         self.setFixedWidth(width)
@@ -36,10 +37,12 @@ class MetricCell(QWidget):
         self._value_label.setStyleSheet(
             f"font-size: 24px; font-weight: bold; color: {t['text']};"
         )
-        self._name_label.setStyleSheet(f"font-size: 10px; color: {t['text_muted']};")
+        self._name_label.setStyleSheet(f"font-size: 11px; color: {t['text_secondary']};")
 
     def set_value(self, text: str, color: str = "white") -> None:
         self._value_label.setText(text)
+        self._value_label.setToolTip(text)
+        color = theme.readable_color(color, theme.current_theme()["panel_bg"])
         # Shrink font if text is too wide for the cell
         avail = self.width() - 12  # subtract margins
         size = 24
@@ -69,7 +72,17 @@ class KeyMetricsBar(QWidget):
     def __init__(self, tile_keys: list[str] | None = None, parent=None):
         super().__init__(parent)
 
-        self._layout = QHBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self._scroll = QScrollArea()
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        outer.addWidget(self._scroll)
+        self._content = QWidget()
+        self._scroll.setWidget(self._content)
+        self._layout = QHBoxLayout(self._content)
         self._layout.setContentsMargins(4, 4, 4, 4)
         self._layout.setSpacing(0)
 
@@ -108,13 +121,29 @@ class KeyMetricsBar(QWidget):
             if md is None:
                 continue
             if not first:
-                self._layout.addWidget(_make_separator())
+                separator = _make_separator()
+                self._layout.addWidget(separator)
+                separator.show()
             cell = MetricCell(md.label, width=md.width)
             self._layout.addWidget(cell)
+            cell.show()
             self._cells.append((key, cell))
             first = False
 
         self._layout.addStretch()
+        self._update_scroll_height()
+
+    def _update_scroll_height(self) -> None:
+        self._content.ensurePolished()
+        self._layout.activate()
+        # Newly rebuilt cells may not have received a show event yet.
+        # Measure their own hints, rather than an empty parent layout hint.
+        margins = self._layout.contentsMargins()
+        content_height = max((cell.sizeHint().height() for _, cell in self._cells), default=0)
+        content_height += margins.top() + margins.bottom()
+        height = content_height + self._scroll.horizontalScrollBar().sizeHint().height()
+        self._scroll.setFixedHeight(height)
+        self.setFixedHeight(height)
 
     def update_values(self, values: dict[str, object]) -> None:
         """Single entry point: update all visible tiles from a flat values dict.
@@ -165,6 +194,8 @@ class KeyMetricsBar(QWidget):
             f"  border-radius: 6px;"
             f"}}"
         )
+        self._content.setStyleSheet(f"background: {t['panel_bg']};")
+        self._scroll.setStyleSheet(f"QScrollArea {{ background: {t['panel_bg']}; border: none; }}")
         # Update cells and separators
         for _key, cell in self._cells:
             cell.apply_theme()
@@ -172,6 +203,7 @@ class KeyMetricsBar(QWidget):
             w = self._layout.itemAt(i).widget()
             if isinstance(w, QFrame) and w.frameShape() == QFrame.VLine:
                 w.setStyleSheet(f"color: {t['border']};")
+        self._update_scroll_height()
 
     def contextMenuEvent(self, event) -> None:
         t = theme.current_theme()

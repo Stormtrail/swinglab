@@ -13,6 +13,7 @@ from .overlay_sidebar import OverlaySidebar
 from .transport_bar import TransportBar
 from .recording_indicator import RecordingIndicator
 from . import theme
+from .responsive_layout import FlowLayout
 
 
 class _DataSelectorPanel(QWidget):
@@ -24,9 +25,7 @@ class _DataSelectorPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
 
-        self._button_row = QHBoxLayout()
-        self._button_row.setContentsMargins(4, 4, 4, 2)
-        self._button_row.setSpacing(2)
+        self._button_row = FlowLayout(margin=4, spacing=4)
         layout.addLayout(self._button_row)
 
         self._stack = QStackedWidget()
@@ -149,7 +148,7 @@ class RecordingModeView(QWidget):
 
         # --- Setup bar (Start Recording / Exit) ---
         self._setup_bar = QWidget()
-        self._setup_bar.setFixedHeight(44)
+        self._setup_bar.setMinimumHeight(44)
         sb_layout = QHBoxLayout(self._setup_bar)
         sb_layout.setContentsMargins(8, 4, 8, 4)
         sb_layout.setSpacing(8)

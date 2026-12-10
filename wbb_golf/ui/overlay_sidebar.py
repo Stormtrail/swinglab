@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QPushButton, QLabel
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QPushButton, QLabel, QScrollArea, QFrame, QLayout
 from PySide6.QtCore import Qt, Signal
 
 from . import theme
@@ -53,9 +53,18 @@ class OverlaySidebar(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedWidth(90)
-
-        layout = QVBoxLayout(self)
+        self.setFixedWidth(108)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        outer.addWidget(scroll)
+        contents = QWidget()
+        scroll.setWidget(contents)
+        layout = QVBoxLayout(contents)
+        layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         layout.setContentsMargins(4, 6, 4, 6)
         layout.setSpacing(4)
 
@@ -87,6 +96,7 @@ class OverlaySidebar(QWidget):
 
     def apply_theme(self) -> None:
         t = theme.current_theme()
+        self.setPalette(theme.widget_palette())
         self.setStyleSheet(
             f"OverlaySidebar {{"
             f"  background: {t['sidebar_bg']};"

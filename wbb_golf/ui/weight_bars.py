@@ -1,7 +1,7 @@
 """Weight distribution bar chart and readout widget."""
 
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QProgressBar, QPushButton
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 
 from ..processing.cop import CoPSample
 from . import theme
@@ -10,6 +10,8 @@ from . import theme
 class WeightBarsWidget(QWidget):
     """Displays 4-corner weights, L/R/F/B percentages, force %BW, swing phase,
     balance-point speed, and stance width."""
+
+    close_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -21,8 +23,7 @@ class WeightBarsWidget(QWidget):
         self._header_label = QLabel("Detailed Metrics")
         header_row.addWidget(self._header_label)
         header_row.addStretch()
-        self._close_btn = QPushButton("\u2715")
-        self._close_btn.setFixedSize(22, 22)
+        self._close_btn = QPushButton("Close")
         self._close_btn.setCursor(Qt.PointingHandCursor)
         self._close_btn.clicked.connect(self._on_close)
         header_row.addWidget(self._close_btn)
@@ -223,7 +224,7 @@ class WeightBarsWidget(QWidget):
         )
         self._close_btn.setStyleSheet(
             f"QPushButton {{ background: transparent; color: {t['text_muted']}; border: none;"
-            f" font-size: 14px; }}"
+            f" font-size: 12px; padding: 4px 8px; }}"
             f"QPushButton:hover {{ color: {t['text']}; }}"
         )
         self._total_label.setStyleSheet(
@@ -291,7 +292,7 @@ class WeightBarsWidget(QWidget):
         else:
             color = "#cc3333"  # red
         self._speed_label.setText(f"Speed: {speed:.0f} mm/s")
-        self._speed_label.setStyleSheet(f"font-size: 14px; color: {color};")
+        self._speed_label.setStyleSheet(f"font-size: 14px; color: {theme.readable_color(color, theme.current_theme()['panel_bg'])};")
 
     def set_stance(self, width_mm: float | None) -> None:
         """Update the stance width readout."""
@@ -311,7 +312,7 @@ class WeightBarsWidget(QWidget):
         else:
             color = "#cc3333"  # red
         self._compression_label.setText(f"Compression: {ratio:.2f}x")
-        self._compression_label.setStyleSheet(f"font-size: 14px; color: {color};")
+        self._compression_label.setStyleSheet(f"font-size: 14px; color: {theme.readable_color(color, theme.current_theme()['panel_bg'])};")
 
     def set_compression_angle(self, angle_deg: float) -> None:
         """Update the force angle readout."""
@@ -327,7 +328,7 @@ class WeightBarsWidget(QWidget):
         else:
             color = "#cc3333"  # red
         self._torque_label.setText(f"Torque: {torque_nm:+.1f} N\u00b7m")
-        self._torque_label.setStyleSheet(f"font-size: 14px; color: {color};")
+        self._torque_label.setStyleSheet(f"font-size: 14px; color: {theme.readable_color(color, theme.current_theme()['panel_bg'])};")
 
     def set_last_shot(self, shot) -> None:
         """Update the compact last-shot summary from a NovaShot."""
@@ -352,7 +353,4 @@ class WeightBarsWidget(QWidget):
             self._calib_label.hide()
 
     def _on_close(self) -> None:
-        """Hide the parent drawer when close button is clicked."""
-        drawer = self.parent()
-        if drawer is not None:
-            drawer.setVisible(False)
+        self.close_requested.emit()

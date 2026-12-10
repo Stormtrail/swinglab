@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
 
 from ..launch_monitor.trackman_association import build_report, write_association_report
 from ..recording.recorder import get_data_dir
+from .responsive_layout import scrollable_body, fit_dialog
+from . import theme
 
 
 class TrackmanAssociationDialog(QDialog):
@@ -21,13 +23,14 @@ class TrackmanAssociationDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Offline Trackman Shot Association")
         self.resize(860, 620)
-        self.setMinimumSize(650, 440)
+        self.setMinimumSize(560, 340)
         self.setSizeGripEnabled(True)
         self.selected_csv_path: str | None = None
         self._report: dict | None = None
         self._report_dir: Path | None = None
 
-        layout = QVBoxLayout(self)
+        dialog_layout = QVBoxLayout(self)
+        layout = scrollable_body(dialog_layout)
         instructions = QLabel(
             "Choose an exported or normalized CSV with unique shot IDs and timestamps "
             "including a UTC offset. Native Trackman export formats await verification."
@@ -112,12 +115,14 @@ class TrackmanAssociationDialog(QDialog):
         buttons.addWidget(self._open_btn)
         buttons.addStretch()
         buttons.addWidget(close)
-        layout.addLayout(buttons)
+        dialog_layout.addLayout(buttons)
         for control in (self._id_column, self._time_column, self._event_source):
             control.currentIndexChanged.connect(self._invalidate_report)
         self._tolerance.valueChanged.connect(self._invalidate_report)
         self._offset.valueChanged.connect(self._invalidate_report)
         self._invalidate_report()
+        self.setPalette(theme.widget_palette())
+        fit_dialog(self, 860, 620)
 
     def load_shot_file(self, path: str) -> None:
         with Path(path).open("r", encoding="utf-8-sig", newline="") as source:

@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Signal
 
 from . import theme
+from .responsive_layout import fit_dialog
 
 
 class SettingsDialog(QDialog):
@@ -36,7 +37,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Settings")
         self.setMinimumWidth(380)
-        self.setMinimumHeight(400)
+        self.setMinimumHeight(300)
         self.setSizeGripEnabled(True)
         self.setModal(True)
 
@@ -239,7 +240,7 @@ class SettingsDialog(QDialog):
                     dialog_layout.contentsMargins().left() +
                     dialog_layout.contentsMargins().right() +
                     scroll.verticalScrollBar().sizeHint().width())
-        self.resize(min(width, self.screen().availableGeometry().width() - 24), 600)
+        fit_dialog(self, width, 600)
 
     def _apply_theme(self):
         t = theme.current_theme()

@@ -10,7 +10,7 @@ import time
 
 log = logging.getLogger("shanktuary.main")
 
-from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog, QPushButton, QMessageBox
+from PySide6.QtWidgets import QMainWindow, QWidget, QHBoxLayout, QVBoxLayout, QFileDialog, QDialog, QPushButton, QMessageBox, QScrollArea, QFrame
 from PySide6.QtCore import Qt, QTimer
 
 from ..board.base import (
@@ -100,7 +100,10 @@ class MainWindow(QMainWindow):
                  playback_file: str | None = None):
         super().__init__()
         self.setWindowTitle("Shanktuary Swing Lab")
-        self.setMinimumSize(900, 600)
+        self.setMinimumSize(640, 360)
+        available = self.screen().availableGeometry()
+        self.resize(max(640, min(1280, available.width() - 24)),
+                    max(360, min(800, available.height() - 48)))
 
         self._backend = backend
         self._cop_calc = CoPCalculator()
@@ -211,11 +214,13 @@ class MainWindow(QMainWindow):
 
         # Left drawer (hidden by default) — wraps WeightBarsWidget
         self._weight_bars = WeightBarsWidget()
-        self._details_drawer = QWidget()
-        self._details_drawer.setFixedWidth(280)
-        drawer_layout = QVBoxLayout(self._details_drawer)
-        drawer_layout.setContentsMargins(0, 0, 0, 0)
-        drawer_layout.addWidget(self._weight_bars)
+        self._details_drawer = QScrollArea()
+        self._details_drawer.setObjectName("detailsDrawer")
+        self._details_drawer.setFixedWidth(300)
+        self._details_drawer.setWidgetResizable(True)
+        self._details_drawer.setFrameShape(QFrame.Shape.NoFrame)
+        self._details_drawer.setWidget(self._weight_bars)
+        self._weight_bars.close_requested.connect(lambda: self._on_details_toggle(False))
         self._details_drawer.setVisible(False)
         body.addWidget(self._details_drawer)
 
@@ -303,6 +308,7 @@ class MainWindow(QMainWindow):
 
     def apply_theme(self) -> None:
         t = theme.current_theme()
+        self.setPalette(theme.widget_palette())
         self.setStyleSheet(
             f"QMainWindow {{ background: {t['window_bg']}; color: {t['text']}; }}"
             f"QPushButton {{"
@@ -314,9 +320,10 @@ class MainWindow(QMainWindow):
             f"QLabel {{ color: {t['text']}; }}"
         )
         self._details_drawer.setStyleSheet(
-            f"background: {t['panel_bg']}; border: 1px solid {t['border']};"
-            f" border-radius: 6px;"
+            f"QScrollArea#detailsDrawer {{ background: {t['panel_bg']}; border: 1px solid {t['border']};"
+            f" border-radius: 6px; }}"
         )
+        self._weight_bars.setStyleSheet(f"WeightBarsWidget {{ background: {t['panel_bg']}; }}")
 
     def _start_backend(self, backend: BoardBackend, kind: str | None = None) -> None:
         if self._playback:
@@ -706,7 +713,7 @@ class MainWindow(QMainWindow):
         self._controls.set_status("Board powered off", "#00cc66")
 
     def _on_calibrate(self) -> None:
-        self._details_drawer.setVisible(True)
+        self._on_details_toggle(True)
         self._stance_calib.start()
         self._weight_bars.set_calibration_instruction(self._stance_calib.instruction)
 
@@ -1572,6 +1579,7 @@ class MainWindow(QMainWindow):
 
     def _on_details_toggle(self, show: bool) -> None:
         self._details_drawer.setVisible(show)
+        self._controls.set_details_visible(show)
 
     def _on_coach_analysis(self, analysis) -> None:
         """Handle completed swing analysis from the coach."""

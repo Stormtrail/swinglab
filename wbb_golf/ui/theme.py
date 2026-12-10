@@ -10,6 +10,7 @@ from enum import Enum
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
+from PySide6.QtGui import QColor, QPalette
 
 
 class ThemeMode(Enum):
@@ -28,8 +29,8 @@ DARK_PALETTE: dict[str, str] = {
     "splitter_hover": "#555",
     "text": "#ffffff",
     "text_secondary": "#aaaaaa",
-    "text_muted": "#888888",
-    "text_placeholder": "#808080",
+    "text_muted": "#a3a3b2",
+    "text_placeholder": "#a3a3b2",
     "button_bg": "#3a3a5c",
     "button_hover": "#4a4a6c",
     "button_active": "#4a4a6c",
@@ -57,8 +58,8 @@ LIGHT_PALETTE: dict[str, str] = {
     "splitter_hover": "#b0b0c0",
     "text": "#1a1a2e",
     "text_secondary": "#555566",
-    "text_muted": "#888899",
-    "text_placeholder": "#999999",
+    "text_muted": "#606070",
+    "text_placeholder": "#666677",
     "button_bg": "#d8d8e8",
     "button_hover": "#c8c8dc",
     "button_active": "#b8b8d0",
@@ -161,6 +162,52 @@ def set_mode(mode: ThemeMode) -> None:
     _current_mode = mode
     _save()
     get_notifier().theme_changed.emit()
+
+
+def contrast_ratio(foreground: str, background: str) -> float:
+    def luminance(color):
+        channels = QColor(color).getRgbF()[:3]
+        linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in channels]
+        return sum(v * weight for v, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+    a, b = sorted((luminance(foreground), luminance(background)))
+    return (b + 0.05) / (a + 0.05)
+
+
+def readable_color(color: str, background: str, minimum: float = 4.5) -> str:
+    """Adjust semantic text colors toward the higher-contrast endpoint."""
+    if not QColor(color).isValid():
+        return current_theme()["text"]
+    if contrast_ratio(color, background) >= minimum:
+        return color
+    endpoint = "#000000" if contrast_ratio("#000000", background) >= contrast_ratio("#ffffff", background) else "#ffffff"
+    start = QColor(color).getRgb()[:3]
+    end = QColor(endpoint).getRgb()[:3]
+    for step in range(1, 21):
+        weight = step / 20
+        adjusted = QColor(*(round(a + (b-a)*weight) for a,b in zip(start, end))).name()
+        if contrast_ratio(adjusted, background) >= minimum:
+            return adjusted
+    return endpoint
+
+
+def widget_palette() -> QPalette:
+    """Theme native Qt controls that do not supply their own stylesheet."""
+    t = current_theme()
+    palette = QPalette()
+    role = QPalette.ColorRole
+    for key, color in (
+        (role.Window, t["window_bg"]), (role.WindowText, t["text"]),
+        (role.Base, t["input_bg"]), (role.AlternateBase, t["surface"]),
+        (role.Text, t["text"]), (role.Button, t["button_bg"]),
+        (role.ButtonText, t["text"]), (role.ToolTipBase, t["surface"]),
+        (role.ToolTipText, t["text"]), (role.PlaceholderText, t["text_placeholder"]),
+        (role.Highlight, t["button_active"]),
+        (role.HighlightedText, readable_color(t["text"], t["button_active"])),
+    ):
+        palette.setColor(key, QColor(color))
+    for key in (role.WindowText, role.Text, role.ButtonText):
+        palette.setColor(QPalette.ColorGroup.Disabled, key, QColor(t["text_muted"]))
+    return palette
 
 
 def toggle() -> None:

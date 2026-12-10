@@ -20,7 +20,7 @@ class TransportBar(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setFixedHeight(36)
+        self.setMinimumHeight(36)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(6, 2, 6, 2)
@@ -74,7 +74,7 @@ class TransportBar(QWidget):
         self._speed_index = 3  # default 1.0x
         self._speed_btn = QPushButton("1x")
         self._speed_btn.setToolTip("Playback speed")
-        self._speed_btn.setFixedWidth(42)
+        self._speed_btn.setMinimumWidth(64)
         self._speed_btn.clicked.connect(self._on_speed_clicked)
         layout.addWidget(self._speed_btn)
 

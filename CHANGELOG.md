@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Improve compact and high-DPI layouts: wrap toolbar and capture controls,
+  scroll metric tiles and long dialog bodies, preserve dashboard layout while
+  tabbing compact panels, and make plot labels and semantic text readable in
+  all themes. Correct the heat-map image-to-board coordinate mapping.
+
 - Expose offline Trackman CSV association in Swing Replay with explicit column
   mapping, event/tolerance/clock controls, candidate inspection, protected
   report export, and replay of uniquely matched recordings.

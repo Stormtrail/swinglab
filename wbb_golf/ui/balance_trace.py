@@ -92,5 +92,9 @@ class BalanceTraceWidget(pg.PlotWidget):
     def apply_theme(self) -> None:
         t = theme.current_theme()
         self.setBackground(t["plot_bg"])
+        for axis_name in ("bottom", "left"):
+            axis = self.getAxis(axis_name)
+            axis.setTextPen(t["plot_fg"])
+            axis.setPen(t["text_secondary"])
         self.setTitle("Balance Trace (per-foot front/back)", color=t["plot_fg"])
         self._zero_line.setPen(pg.mkPen(t["plot_grid"], width=0.5, style=Qt.PenStyle.DashLine))

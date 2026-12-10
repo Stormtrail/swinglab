@@ -4,11 +4,12 @@ import sys
 
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QStackedWidget, QWidget,
+    QStackedWidget, QWidget, QScrollArea, QFrame, QLayout,
 )
 from PySide6.QtCore import Qt, Signal
 
 from . import theme
+from .responsive_layout import fit_dialog
 
 
 def _detect_os() -> str:
@@ -104,7 +105,7 @@ class FirstLaunchDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Welcome to Shanktuary Swing Lab")
         self.setMinimumWidth(540)
-        self.setMinimumHeight(420)
+        self.setMinimumHeight(300)
         self.setModal(True)
 
         layout = QVBoxLayout(self)
@@ -122,6 +123,16 @@ class FirstLaunchDialog(QDialog):
 
         self._stack.setCurrentIndex(0)
         self._apply_theme()
+        fit_dialog(self, 640, 600)
+
+    def _add_page(self, page: QWidget) -> None:
+        # Scroll whole wizard pages at compact effective display sizes.
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        page.layout().setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        scroll.setWidget(page)
+        self._stack.addWidget(scroll)
 
     # -- Page builders --------------------------------------------------------
 
@@ -172,7 +183,7 @@ class FirstLaunchDialog(QDialog):
         btn_row.addStretch()
         lay.addLayout(btn_row)
 
-        self._stack.addWidget(page)
+        self._add_page(page)
 
     def _build_board_page(self) -> None:
         page = QWidget()
@@ -232,7 +243,7 @@ class FirstLaunchDialog(QDialog):
         btn_row.addStretch()
         lay.addLayout(btn_row)
 
-        self._stack.addWidget(page)
+        self._add_page(page)
 
     def _build_camera_page(self) -> None:
         page = QWidget()
@@ -280,7 +291,7 @@ class FirstLaunchDialog(QDialog):
         btn_row.addStretch()
         lay.addLayout(btn_row)
 
-        self._stack.addWidget(page)
+        self._add_page(page)
 
     def _build_nova_page(self) -> None:
         page = QWidget()
@@ -328,7 +339,7 @@ class FirstLaunchDialog(QDialog):
         btn_row.addStretch()
         lay.addLayout(btn_row)
 
-        self._stack.addWidget(page)
+        self._add_page(page)
 
     def _build_done_page(self) -> None:
         page = QWidget()
@@ -367,7 +378,7 @@ class FirstLaunchDialog(QDialog):
         btn_row.addStretch()
         lay.addLayout(btn_row)
 
-        self._stack.addWidget(page)
+        self._add_page(page)
 
     # -- Handlers -------------------------------------------------------------
 

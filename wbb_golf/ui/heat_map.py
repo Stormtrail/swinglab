@@ -23,6 +23,8 @@ class HeatMapWidget(pg.PlotWidget):
         super().__init__(parent)
         self.setLabel("bottom", "Left-Right", units="mm")
         self.setLabel("left", "Back-Front", units="mm")
+        self.getAxis("bottom").enableAutoSIPrefix(False)
+        self.getAxis("left").enableAutoSIPrefix(False)
         self.setAspectLocked(True)
 
         hw = BOARD_WIDTH / 2
@@ -46,7 +48,6 @@ class HeatMapWidget(pg.PlotWidget):
         # Image item for the heat map
         self._image = pg.ImageItem()
         # Position the image to align with board coordinates
-        self._image.setRect(-hw, -hl, BOARD_WIDTH, BOARD_LENGTH)
         self.addItem(self._image)
 
         # Colormap — build a warm "inferno-like" LUT
@@ -63,11 +64,16 @@ class HeatMapWidget(pg.PlotWidget):
         self.addItem(self._board_rect)
 
         # Corner labels
-        for label, x, y in [("TL", -hw + 20, hl - 15), ("TR", hw - 35, hl - 15),
-                             ("BL", -hw + 20, -hl + 5), ("BR", hw - 35, -hl + 5)]:
-            text = pg.TextItem(label, color="gray")
+        for label, x, y, anchor in [
+            ("TL", -hw + 12, hl - 12, (0, 0)),
+            ("TR", hw - 12, hl - 12, (1, 0)),
+            ("BL", -hw + 12, -hl + 12, (0, 1)),
+            ("BR", hw - 12, -hl + 12, (1, 1)),
+        ]:
+            text = pg.TextItem(label, color="w", anchor=anchor,
+                               fill=pg.mkBrush(0, 0, 0, 160))
             text.setPos(x, y)
-            self.addItem(text)
+            self.addItem(text, ignoreBounds=True)
 
         # CoP dot overlay
         self._dot = pg.ScatterPlotItem(
@@ -112,6 +118,8 @@ class HeatMapWidget(pg.PlotWidget):
             grid = np.zeros_like(grid)
 
         self._image.setImage(grid.T, autoLevels=False)
+        # ImageItem needs an actual pixel array before mapping to millimetres.
+        self._image.setRect(-BOARD_WIDTH / 2, -BOARD_LENGTH / 2, BOARD_WIDTH, BOARD_LENGTH)
 
         # Update CoP dot
         self._dot.setData([sample.cop_x], [sample.cop_y])
@@ -123,6 +131,10 @@ class HeatMapWidget(pg.PlotWidget):
     def apply_theme(self) -> None:
         t = theme.current_theme()
         self.setBackground(t["plot_bg"])
+        for axis_name in ("bottom", "left"):
+            axis = self.getAxis(axis_name)
+            axis.setTextPen(t["plot_fg"])
+            axis.setPen(t["text_secondary"])
         self.setTitle("Pressure Heat Map", color=t["plot_fg"])
         self._board_rect.setPen(pg.mkPen(t["plot_fg"], width=2))
         self._dot.setPen(pg.mkPen(t["plot_fg"], width=2))

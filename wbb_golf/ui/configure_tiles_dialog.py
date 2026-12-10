@@ -16,6 +16,7 @@ from PySide6.QtCore import Qt
 from .metric_registry import METRIC_REGISTRY, ALL_CATEGORIES
 from .tile_config import DEFAULT_TILES
 from . import theme
+from .responsive_layout import fit_dialog
 
 
 # Default overlay keys if the dialog is opened without an existing list.
@@ -189,7 +190,7 @@ class ConfigureTilesDialog(QDialog):
                  parent=None):
         super().__init__(parent)
         self.setWindowTitle("Configure Display")
-        self.setMinimumSize(560, 440)
+        self.setMinimumSize(520, 320)
 
         if current_overlay_keys is None:
             current_overlay_keys = list(_DEFAULT_OVERLAY_KEYS)
@@ -231,6 +232,7 @@ class ConfigureTilesDialog(QDialog):
 
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
+        fit_dialog(self, 640, 520)
 
     def apply_theme(self) -> None:
         t = theme.current_theme()

@@ -134,27 +134,27 @@ class PressureLineWidget(pg.PlotWidget):
         self.addItem(self._pressure_line)
 
         # Angle text
-        self._angle_text = pg.TextItem("", color=(80, 220, 120), anchor=(0.5, 1.0))
+        self._angle_text = pg.TextItem("", color=(80, 220, 120), anchor=(0.5, 0.0))
         self._angle_text.setPos(0, hl + 35)
         font = self._angle_text.textItem.font()
-        font.setPointSize(14)
+        font.setPointSize(11)
         font.setBold(True)
         self._angle_text.setFont(font)
-        self.addItem(self._angle_text)
+        self.addItem(self._angle_text, ignoreBounds=True)
 
         # L/R percentage text
-        self._left_pct_text = pg.TextItem("", color=(100, 170, 255), anchor=(0.5, 0))
+        self._left_pct_text = pg.TextItem("", color=(100, 170, 255), anchor=(0.5, 1))
         self._left_pct_text.setPos(left_cx, -hl - 25)
         font_pct = self._left_pct_text.textItem.font()
-        font_pct.setPointSize(13)
+        font_pct.setPointSize(11)
         font_pct.setBold(True)
         self._left_pct_text.setFont(font_pct)
-        self.addItem(self._left_pct_text)
+        self.addItem(self._left_pct_text, ignoreBounds=True)
 
-        self._right_pct_text = pg.TextItem("", color=(255, 100, 100), anchor=(0.5, 0))
+        self._right_pct_text = pg.TextItem("", color=(255, 100, 100), anchor=(0.5, 1))
         self._right_pct_text.setPos(right_cx, -hl - 25)
         self._right_pct_text.setFont(font_pct)
-        self.addItem(self._right_pct_text)
+        self.addItem(self._right_pct_text, ignoreBounds=True)
 
         # Store foot center x positions for CoP dot placement
         self._left_cx = left_cx
@@ -168,6 +168,15 @@ class PressureLineWidget(pg.PlotWidget):
 
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
+        self.getViewBox().sigRangeChanged.connect(self._position_readouts)
+        self._position_readouts()
+
+    def _position_readouts(self, *_args) -> None:
+        (xmin, xmax), (ymin, ymax) = self.getViewBox().viewRange()
+        width, height = xmax - xmin, ymax - ymin
+        self._angle_text.setPos(xmin + width / 2, ymax - height * 0.03)
+        self._left_pct_text.setPos(xmin + width * 0.25, ymin + height * 0.03)
+        self._right_pct_text.setPos(xmin + width * 0.75, ymin + height * 0.03)
 
     def update(self, sample: CoPSample, phase: SwingPhase = SwingPhase.IDLE) -> None:
         # --- Buffer CoP trail data (always, even if not visible) ---
@@ -251,3 +260,6 @@ class PressureLineWidget(pg.PlotWidget):
         t = theme.current_theme()
         self.setBackground(t["surface"])
         self.setTitle("Pressure Map", color=t["plot_fg"])
+        self._angle_text.setColor(theme.readable_color("#50dc78", t["surface"]))
+        self._left_pct_text.setColor(theme.readable_color("#64aaff", t["surface"]))
+        self._right_pct_text.setColor(theme.readable_color("#ff6464", t["surface"]))

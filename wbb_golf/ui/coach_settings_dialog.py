@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal
 
 from . import theme
+from .responsive_layout import scrollable_body, fit_dialog
 from ..coach.analyzer import SwingAnalyzer
 from ..coach.profiles import ProfileStore, PlayerProfile
 
@@ -36,11 +37,12 @@ class CoachSettingsDialog(QDialog):
         self._store = profile_store
         self.setWindowTitle("Swing Coach Settings")
         self.setMinimumWidth(420)
-        self.setMinimumHeight(400)
+        self.setMinimumHeight(300)
         self.resize(520, 580)
         self.setSizeGripEnabled(True)
 
-        layout = QVBoxLayout(self)
+        dialog_layout = QVBoxLayout(self)
+        layout = scrollable_body(dialog_layout)
 
         # --- Profile Selector Group ---
         profile_group = QGroupBox("Player Profile")
@@ -56,13 +58,15 @@ class CoachSettingsDialog(QDialog):
         picker_row.addWidget(self._profile_combo, stretch=1)
 
         new_btn = QPushButton("+")
-        new_btn.setFixedSize(28, 28)
+        new_btn.setMinimumWidth(36)
+        new_btn.setStyleSheet("QPushButton { min-width: 0px; padding: 4px 8px; }")
         new_btn.setToolTip("New player profile")
         new_btn.clicked.connect(self._on_new_profile)
         picker_row.addWidget(new_btn)
 
         self._del_btn = QPushButton("\u2212")  # minus sign
-        self._del_btn.setFixedSize(28, 28)
+        self._del_btn.setMinimumWidth(36)
+        self._del_btn.setStyleSheet("QPushButton { min-width: 0px; padding: 4px 8px; }")
         self._del_btn.setToolTip("Delete this profile")
         self._del_btn.clicked.connect(self._on_delete_profile)
         picker_row.addWidget(self._del_btn)
@@ -179,7 +183,7 @@ class CoachSettingsDialog(QDialog):
         cancel_btn.clicked.connect(self.reject)
         btn_row.addWidget(save_btn)
         btn_row.addWidget(cancel_btn)
-        layout.addLayout(btn_row)
+        dialog_layout.addLayout(btn_row)
 
         # Populate profiles
         self._populating = False
@@ -188,6 +192,7 @@ class CoachSettingsDialog(QDialog):
         # Apply theme and listen for changes
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
+        fit_dialog(self, 560, 640)
 
     def apply_theme(self) -> None:
         t = theme.current_theme()
