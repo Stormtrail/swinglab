@@ -50,3 +50,19 @@ Settings sizing tests ran at each scale as well. Screenshots were reviewed at
 
 No connected hardware, Trackman account, remote settings or production capture
 files were changed by this audit.
+
+## Final pre-hardware hardening (December 9, 2026)
+
+- A failed new board connection retains the previous working backend. Both
+  dual-board candidates are closed after cancellation or partial-open failure.
+- The toolbar has an independent force-data status. Invalid, stale (one second
+  without readings), and disconnected states explicitly qualify the retained
+  last valid values; recording and connection messages remain independent.
+- Visible keyboard focus styling and accessible toolbar combo names, plus a
+  regression for saving the normal dock state while compact.
+- Settings About shows the checked-out short Git revision for source builds,
+  separately from the installed upstream version.
+- Final automated result: **778 passed, zero skipped**. At each of 100%, 125%,
+  150%, 175% and 200% the responsive/dashboard and settings checks passed
+  (six tests per scale). The remaining validation is native mixed-DPI and
+  real hardware/Trackman, as detailed above.

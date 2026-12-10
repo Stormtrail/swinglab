@@ -23,6 +23,7 @@ from wbb_golf.ui.playback import PlaybackController
 def window():
     window = SimpleNamespace(
         _backend=None,
+        _last_force_received=0,
         _playback=None,
         _recorder=None,
         _cop_preroll=None,

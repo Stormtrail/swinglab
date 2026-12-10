@@ -224,6 +224,15 @@ class SettingsDialog(QDialog):
         ver_row.addWidget(QLabel(current_version()))
         about_layout.addLayout(ver_row)
 
+        # Identify the fork's checked-out revision separately from its upstream package version.
+        from ..updater import development_revision
+        revision = development_revision()
+        if revision:
+            build_row = QHBoxLayout()
+            build_row.addWidget(QLabel("Local build:"))
+            build_row.addStretch()
+            build_row.addWidget(QLabel(revision))
+            about_layout.addLayout(build_row)
         layout.addWidget(about_group)
 
         # ── Close button ──

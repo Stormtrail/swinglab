@@ -75,6 +75,22 @@ def _ssl_context() -> ssl.SSLContext:
         return ctx
 
 
+def development_revision() -> str | None:
+    """Identify a source checkout without altering version comparison or remotes."""
+    root = Path(__file__).resolve().parent.parent
+    if getattr(sys, "frozen", False) or not (root / ".git").exists():
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=root, capture_output=True,
+            text=True, timeout=1, check=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return result.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def current_version() -> str:
     """Return the installed package version string.
 

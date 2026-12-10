@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Preserve the current board on failed candidate connection and release both
+  unused dual-board candidates, including partial-open failures. Label live,
+  unavailable, stale and replay force data separately from capture messages;
+  retain historical values rather than silently presenting them as current.
+  Add keyboard focus cues and local Git revision in Settings About.
+
 - Improve compact and high-DPI layouts: wrap toolbar and capture controls,
   scroll metric tiles and long dialog bodies, preserve dashboard layout while
   tabbing compact panels, and make plot labels and semantic text readable in

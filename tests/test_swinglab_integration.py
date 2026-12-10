@@ -357,3 +357,75 @@ def test_responsive_dashboard_matrix(make_window, qt_app, monkeypatch):
     finally:
         theme.set_mode(previous_mode)
         qt_app.setFont(previous_font)
+
+def test_failed_board_candidate_preserves_working_backend(make_window):
+    previous = QueueBoard()
+    window = make_window(previous)
+
+    class FailingBoard(QueueBoard):
+        def open(self):
+            super().open()
+            raise OSError("board handshake failed")
+
+    broken = FailingBoard()
+    with pytest.raises(OSError, match="handshake"):
+        window._start_backend(broken)
+    assert previous.is_open and window._backend is previous
+    assert not broken.is_open
+
+    first = QueueBoard()
+    with pytest.raises(OSError, match="handshake"):
+        window._connect_dual_wbb(first, broken)
+    assert not first.is_open and not broken.is_open
+    assert window._backend is previous and previous.is_open
+
+
+def test_force_status_reports_invalid_stale_and_recovery(make_window, clock):
+    board = QueueBoard()
+    window = make_window(board)
+    # Complete the startup tare with unloaded samples.
+    for _ in range(50):
+        clock[0] += 0.02
+        board.readings.append(SensorReading(0, 0, 0, 0, clock[0]))
+        window._tick()
+    badge = window._controls._data_state
+    assert "unavailable" in badge.toolTip()
+    board.readings.append(SensorReading(20, 20, 20, 20, clock[0]))
+    window._tick()
+    assert badge.toolTip() == "Live force data"
+    clock[0] += 1.01
+    window._tick()
+    assert "stale" in badge.toolTip()
+    board.readings.append(SensorReading(20, 20, 20, 20, clock[0]))
+    window._tick()
+    assert badge.toolTip() == "Live force data"
+    board.close()
+    window._tick()
+    assert "No live force data" in badge.toolTip()
+
+
+def test_compact_layout_saves_normal_docks_and_toolbar_focus(make_window, qt_app, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QPushButton, QComboBox
+    window = make_window(SimulatorBackend())
+    window.show()
+    window.resize(1280, 720)
+    for _ in range(3):
+        qt_app.processEvents()
+    dashboard = window._viz_tabs
+    saved = []
+    monkeypatch.setattr(dashboard_container, "save_dashboard_layout", saved.append)
+    window.resize(640, 360)
+    for _ in range(3):
+        qt_app.processEvents()
+    assert dashboard._compact_dock_state is not None
+    dashboard.save_layout()
+    assert saved[-1] == dashboard._compact_dock_state
+    window.resize(1280, 720)
+    for _ in range(3):
+        qt_app.processEvents()
+    assert dashboard._compact_dock_state is None
+    for control in window._controls.findChildren(QPushButton) + window._controls.findChildren(QComboBox):
+        if control.isVisible():
+            assert control.focusPolicy() != Qt.NoFocus
+            assert control.accessibleName() or getattr(control, "text", lambda: "")()

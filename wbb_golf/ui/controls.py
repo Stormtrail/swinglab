@@ -40,6 +40,7 @@ class ControlsWidget(QWidget):
         self._profile_combo.setMinimumWidth(130)
         self._profile_combo.setMaximumWidth(200)
         self._profile_combo.setToolTip("Switch player profile")
+        self._profile_combo.setAccessibleName("Player profile")
         self._profile_combo.currentIndexChanged.connect(self._on_profile_combo)
         layout.addWidget(self._profile_combo)
         self._populating_profiles = False
@@ -81,6 +82,7 @@ class ControlsWidget(QWidget):
         self._theme_combo.setMaximumWidth(120)
         self._theme_combo.setCursor(Qt.PointingHandCursor)
         self._theme_combo.setToolTip("Select color theme")
+        self._theme_combo.setAccessibleName("Color theme")
         self._switching_theme = False
         for mode in theme.available_themes():
             self._theme_combo.addItem(theme.THEME_LABELS[mode], mode.value)
@@ -92,6 +94,11 @@ class ControlsWidget(QWidget):
         self._status_full_text = "Disconnected"
         self._status_color = "gray"
         layout.addWidget(self._status)
+        self._data_state = QLabel("No live force data")
+        self._data_state.setAccessibleName("Force data status")
+        self._data_state.setMaximumWidth(290)
+        self._data_fresh = False
+        layout.addWidget(self._data_state)
 
         theme.get_notifier().theme_changed.connect(self.apply_theme)
         self.apply_theme()
@@ -101,7 +108,23 @@ class ControlsWidget(QWidget):
         self._status.setToolTip(text)
         self._status_color = color
         self._apply_status_theme()
+        self._apply_data_theme()
         self.updateGeometry()
+
+    def set_data_state(self, text: str, fresh: bool = False) -> None:
+        if self._data_state.toolTip() == text and self._data_fresh == fresh:
+            return
+        self._data_state.setToolTip(text)
+        self._data_state.setText(text)
+        self._data_fresh = fresh
+        self._apply_data_theme()
+
+    def _apply_data_theme(self) -> None:
+        t = theme.current_theme()
+        color = theme.readable_color("#00cc66" if self._data_fresh else "orange", t["window_bg"])
+        self._data_state.setStyleSheet(f"color: {color}; padding: 2px 4px;")
+        text = self._data_state.toolTip() or self._data_state.text()
+        self._data_state.setText(self._data_state.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, 278))
 
     def _apply_status_theme(self) -> None:
         color = theme.readable_color(self._status_color, theme.current_theme()["window_bg"])
@@ -176,6 +199,7 @@ class ControlsWidget(QWidget):
             f" border: 1px solid {t['text_muted']}; border-radius: 4px;"
             f" padding: 5px 10px; }}"
             f"QPushButton:hover {{ background: {t['button_hover']}; }}"
+            f"QPushButton:focus {{ border: 2px solid {t['text']}; }}"
         )
         combo_style = (
             f"QComboBox {{ background: {t['button_bg']}; color: {t['text']};"
@@ -191,3 +215,4 @@ class ControlsWidget(QWidget):
         )
         self._profile_combo.setStyleSheet(combo_style)
         self._apply_status_theme()
+        self._apply_data_theme()

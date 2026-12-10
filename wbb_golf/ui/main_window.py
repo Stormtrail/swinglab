@@ -106,6 +106,7 @@ class MainWindow(QMainWindow):
                     max(360, min(800, available.height() - 48)))
 
         self._backend = backend
+        self._last_force_received = time.monotonic()
         self._cop_calc = CoPCalculator()
         self._swing_detector = SwingDetector()
         self._velocity_calc = VelocityCalculator()
@@ -317,6 +318,7 @@ class MainWindow(QMainWindow):
             f"}}"
             f"QPushButton:hover {{ background: {t['button_hover']}; }}"
             f"QPushButton:checked {{ background: {t['button_active']}; }}"
+            f"QPushButton:focus {{ border: 2px solid {t['text']}; }}"
             f"QLabel {{ color: {t['text']}; }}"
         )
         self._details_drawer.setStyleSheet(
@@ -326,18 +328,28 @@ class MainWindow(QMainWindow):
         self._weight_bars.setStyleSheet(f"WeightBarsWidget {{ background: {t['panel_bg']}; }}")
 
     def _start_backend(self, backend: BoardBackend, kind: str | None = None) -> None:
+        previous = self._backend
+        # Open a candidate before retiring the working source. A failed
+        # connection must not replace an active simulator or board.
+        if hasattr(backend, "orientation"):
+            backend.orientation = self._orientation
+        try:
+            if not backend.is_open:
+                backend.open()
+        except Exception:
+            try:
+                backend.close()
+            except Exception:
+                log.exception("Could not close unsuccessful board candidate")
+            raise
         if self._playback:
             self._playback.stop()
             self._playback = None
-
-        if self._backend and self._backend.is_open:
-            self._backend.close()
-
+        if previous is not None and previous is not backend and previous.is_open:
+            previous.close()
         self._backend = backend
-        # Push current orientation to backends that handle it internally
-        if hasattr(backend, 'orientation'):
-            backend.orientation = self._orientation
-        self._backend.open()
+        self._last_force_received = time.monotonic()
+        self._controls.set_data_state("Waiting for force data")
         self._viz_tabs.clear_all()
         self._reset_measurements()
         is_simulator = isinstance(backend, SimulatorBackend)
@@ -371,14 +383,24 @@ class MainWindow(QMainWindow):
         from .board_assign_dialog import BoardAssignDialog
         from ..board.dual_wbb_backend import DualWbbBackend
 
-        dlg = BoardAssignDialog(board_a, board_b, parent=self)
-        if dlg.exec() == BoardAssignDialog.Accepted:
-            backend = DualWbbBackend(dlg.left_backend, dlg.right_backend)
-            self._start_backend(backend, "Dual WBB")
-        else:
-            board_a.close()
-            board_b.close()
-            self._controls.set_status("Board assignment cancelled", "orange")
+        transferred = False
+        try:
+            board_a.open()
+            board_b.open()
+            dlg = BoardAssignDialog(board_a, board_b, parent=self)
+            if dlg.exec() == BoardAssignDialog.Accepted:
+                backend = DualWbbBackend(dlg.left_backend, dlg.right_backend)
+                self._start_backend(backend, "Dual WBB")
+                transferred = True
+            else:
+                self._controls.set_status("Board assignment cancelled", "orange")
+        finally:
+            if not transferred:
+                for board in (board_a, board_b):
+                    try:
+                        board.close()
+                    except Exception:
+                        log.exception("Could not close unused board candidate")
 
     def _on_connect(self) -> None:
         if self._recorder is not None:
@@ -408,8 +430,6 @@ class MainWindow(QMainWindow):
                 if len(paths) >= 2:
                     board_a = EvdevBackend(device_path=paths[0])
                     board_b = EvdevBackend(device_path=paths[1])
-                    board_a.open()
-                    board_b.open()
                     self._connect_dual_wbb(board_a, board_b)
                     return
                 backend = EvdevBackend()
@@ -420,8 +440,6 @@ class MainWindow(QMainWindow):
                 if len(devices) >= 2:
                     board_a = HidBackend(device_path=devices[0]["path"])
                     board_b = HidBackend(device_path=devices[1]["path"])
-                    board_a.open()
-                    board_b.open()
                     self._connect_dual_wbb(board_a, board_b)
                     return
                 backend = HidBackend()
@@ -710,6 +728,7 @@ class MainWindow(QMainWindow):
             return
         self._backend.shutdown()
         self._backend = None
+        self._controls.set_data_state("No live force data (last values retained)")
         self._controls.set_status("Board powered off", "#00cc66")
 
     def _on_calibrate(self) -> None:
@@ -737,6 +756,7 @@ class MainWindow(QMainWindow):
         self._playback = PlaybackController(samples)
         self._playback.start()
         self._viz_tabs.clear_all()
+        self._controls.set_data_state("Waiting for replay force data")
         self._controls.set_status(f"Playing: {os.path.basename(path)}", "#cccc00")
 
         # Check for companion video file(s) — multi-camera aware
@@ -807,6 +827,7 @@ class MainWindow(QMainWindow):
                 received = True
                 entries.append(entry)
             if not received and self._playback.finished:
+                self._controls.set_data_state("Replay ended (last values retained)")
                 self._controls.set_status("Playback finished", "gray")
                 self._playback = None
                 self._in_review = False
@@ -866,6 +887,21 @@ class MainWindow(QMainWindow):
 
                 s = self._cop_calc.compute(reading)
                 entries.append(s if s is not None else InvalidCoPSample(reading, "cop_unavailable"))
+
+        # The force status is independent of recording and connection messages.
+        # Retain historical plots, but explicitly label a stale/invalid snapshot.
+        now = time.monotonic()
+        if entries:
+            self._last_force_received = now
+            if isinstance(entries[-1], InvalidCoPSample):
+                self._controls.set_data_state("Force unavailable (last valid values retained)")
+            else:
+                self._controls.set_data_state("Replay force data" if self._playback else "Live force data", True)
+        elif self._playback is None:
+            if not self._backend or not self._backend.is_open:
+                self._controls.set_data_state("No live force data (last values retained)")
+            elif now - self._last_force_received >= 1.0:
+                self._controls.set_data_state("Force data stale (last values retained)")
 
         # Process each reading in acquisition order; one GUI tick renders
         # only the final valid snapshot and any just-completed swing result.
