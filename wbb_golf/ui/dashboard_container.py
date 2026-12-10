@@ -26,6 +26,8 @@ from .skeleton_view import SkeletonView
 from .panel_config import save_dashboard_layout, load_dashboard_layout, delete_dashboard_layout
 from .coach_panel import CoachPanel
 from . import theme
+from .visual_registry import VisualPanel, CLASSIC
+from .panel_config import load_visual_choices, save_visual_choices
 
 _DOCK_FEATURES = (
     QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable
@@ -179,12 +181,22 @@ class DashboardContainer(QMainWindow):
         # Pre-roll buffers for auto-trigger (always-recording, ~3s at 30fps)
         self._preroll_buffers: dict[str, FrameBuffer] = {}
 
+        self._visual_panels = {
+            "lop": VisualPanel(CLASSIC["lop"], self._pressure_line),
+            "heatmap": VisualPanel(CLASSIC["heatmap"], self._heat_map),
+            "balance": VisualPanel(CLASSIC["balance"], self._balance_trace),
+            "pressure": VisualPanel(CLASSIC["pressure"], self._pressure_dist),
+        }
+        for slot, key in load_visual_choices().items():
+            if slot in self._visual_panels:
+                self._visual_panels[slot].select(key)
+
         # --- Create 7 dock widgets ---
-        self._dock_lop = _make_dock("Pressure Map", "dock_lop", self._pressure_line)
+        self._dock_lop = _make_dock("Pressure Map", "dock_lop", self._visual_panels["lop"])
         self._dock_camera = _make_dock("Camera", "dock_camera", self._camera_panel)
-        self._dock_heatmap = _make_dock("Heat Map", "dock_heatmap", self._heat_map)
-        self._dock_balance = _make_dock("Balance", "dock_balance", self._balance_trace)
-        self._dock_pressure = _make_dock("Pressure", "dock_pressure", self._pressure_dist)
+        self._dock_heatmap = _make_dock("Heat Map", "dock_heatmap", self._visual_panels["heatmap"])
+        self._dock_balance = _make_dock("Balance", "dock_balance", self._visual_panels["balance"])
+        self._dock_pressure = _make_dock("Pressure", "dock_pressure", self._visual_panels["pressure"])
         self._dock_launch = _make_dock("Launch Monitor", "dock_launch", self._launch_monitor)
         self._dock_skeleton = _make_dock("Skeleton", "dock_skeleton", self._skeleton_view)
         self._dock_coach = _make_dock("Swing Coach", "dock_coach", self._coach_panel)
@@ -197,10 +209,10 @@ class DashboardContainer(QMainWindow):
 
         # Data-only docks (everything except camera) — used for recording mode reparenting
         self._data_docks: list[tuple[QDockWidget, QWidget, str]] = [
-            (self._dock_lop, self._pressure_line, "Pressure Map"),
-            (self._dock_heatmap, self._heat_map, "Heat"),
-            (self._dock_balance, self._balance_trace, "Balance"),
-            (self._dock_pressure, self._pressure_dist, "Pressure"),
+            (self._dock_lop, self._visual_panels["lop"], "Pressure Map"),
+            (self._dock_heatmap, self._visual_panels["heatmap"], "Heat"),
+            (self._dock_balance, self._visual_panels["balance"], "Balance"),
+            (self._dock_pressure, self._visual_panels["pressure"], "Pressure"),
         ]
 
         # Saved dock state for recording mode restore
@@ -371,12 +383,16 @@ class DashboardContainer(QMainWindow):
 
     def save_layout(self) -> None:
         """Save the current dock layout to disk."""
+        save_visual_choices({slot: panel.key for slot, panel in self._visual_panels.items()})
         save_dashboard_layout(self._compact_dock_state if self._compact_dock_state is not None else self.saveState())
 
     def reset_layout(self) -> None:
         """Delete saved layout and reapply the default arrangement."""
         self._leave_compact_layout()
         delete_dashboard_layout()
+        for slot, panel in self._visual_panels.items():
+            panel.select(CLASSIC[slot])
+        save_visual_choices(dict(CLASSIC))
         # Un-float, remove, and re-dock everything
         for dock in self._all_docks:
             dock.setFloating(False)
@@ -622,10 +638,8 @@ class DashboardContainer(QMainWindow):
 
     def update(self, sample: CoPSample, phase: SwingPhase) -> None:
         """Forward data to all visualization widgets."""
-        self._pressure_line.update(sample, phase)
-        self._balance_trace.update(sample)
-        self._pressure_dist.update(sample)
-        self._heat_map.update(sample)
+        for panel in self._visual_panels.values():
+            panel.update_sample(sample, phase)
 
     def update_camera(self, camera_id: str, pose_frame, pose_result=None) -> None:
         """Route a frame to the correct camera tab and skeleton view."""
@@ -666,10 +680,8 @@ class DashboardContainer(QMainWindow):
         return self._coach_panel
 
     def clear_all(self) -> None:
-        self._pressure_line.clear_data()
-        self._balance_trace.clear_data()
-        self._pressure_dist.clear_data()
-        self._heat_map.clear_data()
+        for panel in self._visual_panels.values():
+            panel.clear_data()
         for tab in self._camera_tabs.values():
             tab.clear_data()
         self._launch_monitor.clear_data()

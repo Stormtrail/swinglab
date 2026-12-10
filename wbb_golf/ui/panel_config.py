@@ -41,3 +41,20 @@ def delete_dashboard_layout() -> None:
         CONFIG_FILE.unlink()
     except OSError:
         pass
+
+
+VISUAL_CONFIG_FILE = CONFIG_DIR / "visual_choices.json"
+
+def load_visual_choices() -> dict[str, str]:
+    import json
+    try:
+        value = json.loads(VISUAL_CONFIG_FILE.read_text(encoding="utf-8"))
+        return {k: v for k, v in value.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_visual_choices(choices: dict[str, str]) -> None:
+    import json
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    VISUAL_CONFIG_FILE.write_text(json.dumps(choices, indent=2), encoding="utf-8")

@@ -40,6 +40,8 @@ def make_window(qt_app, monkeypatch, tmp_path):
     monkeypatch.setattr(UpdateChecker, "check_async", lambda *args: None)
     monkeypatch.setattr(llm_coach, "_load_config", lambda: {})
     monkeypatch.setattr(dashboard_container, "load_dashboard_layout", lambda: None)
+    monkeypatch.setattr(dashboard_container, "load_visual_choices", lambda: {})
+    monkeypatch.setattr(dashboard_container, "save_visual_choices", lambda *args: None)
     monkeypatch.setattr(dashboard_container, "save_dashboard_layout", lambda *args: None)
     monkeypatch.setattr(main_window, "SwingRecorder", lambda: SwingRecorder(str(tmp_path)))
     windows = []
@@ -454,3 +456,24 @@ def test_heatmap_fixed_loading_scale(qt_app):
     widget.update(calc.compute(SensorReading(20, 20, 20, 20, 1)))
     assert widget._image.image.max() == pytest.approx(.4)
     widget.close()
+
+def test_visual_selector_preserves_classic_and_recording_mode(make_window, qt_app):
+    from wbb_golf.ui.visual_registry import CLASSIC, VISUALS
+    from wbb_golf.processing.swing import SwingPhase
+    window = make_window(SimulatorBackend())
+    dash = window._viz_tabs
+    window.show()
+    qt_app.processEvents()
+    assert {slot: panel.key for slot, panel in dash._visual_panels.items()} == CLASSIC
+    panel = dash._visual_panels["lop"]
+    sample = CoPCalculator().compute(SensorReading(10, 20, 30, 40, 0))
+    for key in VISUALS:
+        panel.select(key)
+        panel.update_sample(sample, SwingPhase.ADDRESS)
+        assert panel.key == key
+    window._on_record()
+    assert panel.key == "vertical"
+    dash.exit_recording_mode()
+    assert panel.key == "vertical"
+    panel.select("pressure_map")
+    assert panel.stack.currentWidget() is dash._pressure_line
