@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt, QTimer
 
 from ..board.base import (
     BoardBackend, SensorReading, TareOffsets,
-    BoardOrientation, get_board_dimensions, remap_for_orientation,
+    BoardOrientation, get_board_dimensions, remap_for_orientation, is_unloaded_for_tare,
 )
 from ..board.simulator import SimulatorBackend
 from ..processing.cop import CoPCalculator, CoPSample, InvalidCoPSample, BodyWeightNormalizer, CoPStabilityMetric
@@ -858,6 +858,8 @@ class MainWindow(QMainWindow):
                 # Do not let non-finite sensor values contaminate tare or
                 # derived metrics, even if a physical tare is in progress.
                 if not math.isfinite(reading.total):
+                    if self._tare_collecting:
+                        self._tare_samples.clear()
                     entries.append(InvalidCoPSample(reading, "non_finite_load"))
                     continue
 
@@ -866,10 +868,23 @@ class MainWindow(QMainWindow):
                     self._auto_tare_pending = False
                     self._tare_collecting = True
                     self._tare_samples = []
-                    log.info("Auto-tare started on board connection")
+                    log.info("Auto-tare awaiting unloaded board(s)")
+                    self._controls.set_status("Step off all boards for tare", "orange")
 
                 # Tare collection: gather 50 samples then compute offsets
                 if self._tare_collecting:
+                    # Never zero bodyweight: wait for consecutive distinct unloaded
+                    # samples, including after a dual-board assignment.
+                    if not is_unloaded_for_tare(reading):
+                        self._tare_samples.clear()
+                        entries.append(InvalidCoPSample(reading, "tare_wait_unloaded"))
+                        self._controls.set_status("Step off all boards for tare", "orange")
+                        continue
+                    if self._tare_samples and reading.timestamp <= self._tare_samples[-1].timestamp:
+                        entries.append(InvalidCoPSample(reading, "tare_duplicate"))
+                        continue
+                    if self._tare_samples and reading.timestamp - self._tare_samples[-1].timestamp > 0.5:
+                        self._tare_samples.clear()
                     entries.append(InvalidCoPSample(reading, "tare"))
                     self._tare_samples.append(reading)
                     if len(self._tare_samples) >= 50:

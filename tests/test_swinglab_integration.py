@@ -280,10 +280,10 @@ def test_reconnect_and_manual_tare_discard_previous_offsets(make_window, clock):
     assert window._auto_tare_pending and not window._tare_samples
     window._on_tare()
     assert not window._auto_tare_pending
-    second.readings.extend(SensorReading(2,2,2,2,101+i*.01) for i in range(50))
+    second.readings.extend(SensorReading(.5,.5,.5,.5,101+i*.01) for i in range(50))
     for _ in range(5):
         window._tick()
-    assert window._tare_offsets.top_left == 2
+    assert window._tare_offsets.top_left == .5
     assert not window._tare_collecting and not window._auto_tare_pending
 
 
@@ -512,3 +512,38 @@ def test_comparison_dialog_and_force_only_library(qt_app, tmp_path, monkeypatch)
     dialog.favorite.setChecked(True)
     assert _scan_shots(str(tmp_path))[0]["reference"]
     dialog.reject()
+
+def test_loaded_and_duplicate_samples_never_complete_tare(make_window, clock):
+    board = QueueBoard()
+    window = make_window(board)
+    for i in range(60):
+        clock[0] += .01
+        board.readings.append(SensorReading(25,25,25,25,clock[0]))
+        window._tick()
+    assert window._tare_collecting
+    assert window._tare_offsets is None
+    empty = SensorReading(.1,.2,.3,.4,clock[0])
+    for _ in range(60):
+        board.readings.append(empty)
+        window._tick()
+    assert len(window._tare_samples) == 1
+    for _ in range(49):
+        clock[0] += .01
+        board.readings.append(SensorReading(.1,.2,.3,.4,clock[0]))
+        window._tick()
+    assert not window._tare_collecting
+    assert window._tare_offsets.top_left == pytest.approx(.1)
+
+
+def test_board_assignment_waits_for_fresh_unloaded_pairs(qt_app):
+    from wbb_golf.ui.board_assign_dialog import BoardAssignDialog
+    a,b = QueueBoard(), QueueBoard()
+    dialog = BoardAssignDialog(a,b)
+    dialog._timer.stop()
+    for t, x, y in [(1,20,0),(2,20,20),(3,20,20),(4,0,0),(4,0,0),(5,0,0)]:
+        a.readings.append(SensorReading(x,0,0,0,t))
+        b.readings.append(SensorReading(y,0,0,0,t))
+        dialog._poll()
+        if t < 5:
+            assert dialog.result() != BoardAssignDialog.DialogCode.Accepted
+    assert dialog.result() == BoardAssignDialog.DialogCode.Accepted

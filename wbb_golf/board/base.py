@@ -4,11 +4,13 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
 from enum import Enum
 import time
+import math
 
 
 # Board physical dimensions in mm (landscape orientation)
 BOARD_WIDTH = 433.0   # left-right
 BOARD_LENGTH = 238.0  # front-back
+TARE_MAX_UNLOADED_KG = 5.0  # conservative safety gate, not a sensor noise threshold
 
 
 class BoardOrientation(Enum):
@@ -64,6 +66,12 @@ class SensorReading:
     def total_kg(self) -> float:
         """Total weight in kg (sum of all 4 calibrated sensors)."""
         return self.total
+
+
+def is_unloaded_for_tare(reading: SensorReading) -> bool:
+    """Reject loaded/nonfinite samples rather than silently zero a golfer."""
+    values = (reading.top_left, reading.top_right, reading.bottom_left, reading.bottom_right)
+    return math.isfinite(reading.timestamp) and all(math.isfinite(v) for v in values) and sum(abs(v) for v in values) < TARE_MAX_UNLOADED_KG
 
 
 @dataclass

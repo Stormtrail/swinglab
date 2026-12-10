@@ -4,7 +4,8 @@ from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont
 
-from ..board.base import BoardBackend
+from ..board.base import BoardBackend, is_unloaded_for_tare
+import math
 from . import theme
 
 
@@ -31,6 +32,7 @@ class BoardAssignDialog(QDialog):
         self._left: BoardBackend | None = None
         self._right: BoardBackend | None = None
         self._phase = "left"
+        self._last_empty = None
 
         layout = QVBoxLayout(self)
         layout.setSpacing(16)
@@ -68,8 +70,12 @@ class BoardAssignDialog(QDialog):
         a_reading = self._board_a.read()
         b_reading = self._board_b.read()
 
-        a_total = a_reading.total if a_reading else 0.0
-        b_total = b_reading.total if b_reading else 0.0
+        # Missing data is not proof that a board is unloaded.
+        if a_reading is None or b_reading is None:
+            return
+        a_total, b_total = a_reading.total, b_reading.total
+        if not all(math.isfinite(v) for v in (a_total, b_total, a_reading.timestamp, b_reading.timestamp)):
+            return
 
         self._status.setText(
             f"Board A: {a_total:.1f} kg  |  Board B: {b_total:.1f} kg"
@@ -92,12 +98,20 @@ class BoardAssignDialog(QDialog):
             else:
                 right_total = b_total
             if right_total > self.WEIGHT_THRESHOLD:
+                self._phase = "unloaded"
+                self._instruction.setText("Step off BOTH boards")
+                self._detail.setText("Assignment complete; wait for unloaded readings before tare.")
+
+        elif self._phase == "unloaded":
+            if not (is_unloaded_for_tare(a_reading) and is_unloaded_for_tare(b_reading)):
+                self._last_empty = None
+                return
+            pair = (a_reading.timestamp, b_reading.timestamp)
+            if self._last_empty is not None and all(a > b for a, b in zip(pair, self._last_empty)):
                 self._timer.stop()
-                self._instruction.setText("Both boards assigned!")
-                self._detail.setText(
-                    "Left and right boards identified successfully."
-                )
-                QTimer.singleShot(800, self.accept)
+                self.accept()
+            elif self._last_empty is None:
+                self._last_empty = pair
 
     def _advance_to_right(self):
         self._phase = "right"
@@ -113,3 +127,7 @@ class BoardAssignDialog(QDialog):
     @property
     def right_backend(self) -> BoardBackend | None:
         return self._right
+
+    def done(self, result):
+        self._timer.stop()
+        super().done(result)

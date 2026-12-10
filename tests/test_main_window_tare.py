@@ -83,10 +83,10 @@ def test_simulator_preserves_generated_load_on_startup_and_manual_tare(window, m
 
 @pytest.mark.parametrize("manual", [False, True], ids=["automatic", "manual"])
 def test_physical_backend_still_collects_and_applies_tare(window, manual):
-    unloaded = SensorReading(1, 2, 3, 4, 0)
-    loaded = SensorReading(11, 22, 33, 44, 1)
+    unloaded = SensorReading(.1, .2, .3, .4, 0)
+    loaded = SensorReading(10.1, 20.2, 30.3, 40.4, 1)
     board = Mock(spec=["open", "is_open", "read"])
-    board.read.side_effect = [unloaded] * 50 + [loaded, None]
+    board.read.side_effect = [SensorReading(unloaded.top_left, unloaded.top_right, unloaded.bottom_left, unloaded.bottom_right, i * .01) for i in range(50)] + [loaded, None]
     MainWindow._start_backend(window, board)
     if manual:
         # An established connection has already completed its automatic tare.
@@ -99,7 +99,8 @@ def test_physical_backend_still_collects_and_applies_tare(window, manual):
     window._controls.set_status.assert_called_with("Tare complete", "#00cc66")
 
     MainWindow._tick(window)
-    window._cop_calc.compute.assert_called_once_with(SensorReading(10, 20, 30, 40, 1))
+    assert window._cop_calc.compute.call_count == 1
+    assert window._cop_calc.compute.call_args.args[0].total == pytest.approx(100)
 
 
 def test_live_tick_records_compression_without_dropping_samples(window, tmp_path):
@@ -201,7 +202,7 @@ def test_tare_and_nonfinite_samples_preserve_continuity(window):
     samples = window._cop_preroll.flush()
     assert [item.sample.reason for item in samples] == ["tare", "non_finite_load"]
     assert [item.sample.timestamp for item in samples] == [1.0, 1.01]
-    assert window._tare_samples == [unloaded]
+    assert window._tare_samples == []  # invalid sample breaks an unloaded tare window
     window._cop_calc.compute.assert_not_called()
 
 
