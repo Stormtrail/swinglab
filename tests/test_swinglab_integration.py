@@ -570,3 +570,34 @@ def test_all_history_visuals_break_at_invalid_sample(make_window, qt_app):
     assert math.isnan(panel._widgets["pressure"]._left_pct[-2])
     assert math.isnan(panel._widgets["vertical"]._points[-2][1])
     assert panel._widgets["pressure_map"]._trail_ts == [1.02]
+
+def test_dual_diagnostics_identifies_rate_skew_rejection_and_interruption(make_window, clock):
+    from wbb_golf.board.dual_wbb_backend import DualWbbBackend
+    left, right = QueueBoard(), QueueBoard()
+    window = make_window(DualWbbBackend(left, right))
+    window._on_record()
+    window._on_start_recording()
+    path = window._recorder._path
+    # Reject one old left timestamp, then accept two fresh pairs.
+    left.readings.extend([SensorReading(0,0,0,0,100.0),
+                          SensorReading(0,0,0,0,100.09),
+                          SensorReading(0,0,0,0,100.11)])
+    right.readings.extend([SensorReading(0,0,0,0,100.1),
+                           SensorReading(0,0,0,0,100.12)])
+    clock[0] = 100.12
+    window._tick()
+    window._tick()
+    right.close()
+    window._tick()
+    window._on_stop_record()
+    meta = load_sync_metadata(path)
+    context = meta["capture_context"]
+    start = context["board_diagnostics_start"]
+    end = context["board_diagnostics_end"]
+    assert start["accepted_pairs"] == 0
+    assert end["accepted_pairs"] == 2
+    assert end["rejected_for_skew"] == 1
+    assert end["mean_pair_skew_s"] == pytest.approx(.01)
+    assert end["left"]["host_rate_hz"] > 0
+    assert end["right"]["host_rate_hz"] > 0
+    assert end["connection_interruptions_observed"] == 1
