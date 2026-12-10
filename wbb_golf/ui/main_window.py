@@ -18,6 +18,7 @@ from ..board.base import (
     BoardOrientation, get_board_dimensions, remap_for_orientation, is_unloaded_for_tare,
 )
 from ..board.simulator import SimulatorBackend
+from ..board.dual_wbb_backend import DualWbbBackend
 from ..processing.cop import CoPCalculator, CoPSample, InvalidCoPSample, BodyWeightNormalizer, CoPStabilityMetric
 from ..processing.swing import SwingDetector, SwingPhase
 from ..processing.velocity import VelocityCalculator
@@ -488,6 +489,8 @@ class MainWindow(QMainWindow):
             bodyweight_kg=self._bw_norm.bodyweight_kg if self._bw_norm.is_calibrated else None,
             sensor_noise_floor_kg=self._cop_calc.noise_floor_kg,
         )
+        if isinstance(self._backend, DualWbbBackend):
+            recorder.set_capture_context(board_diagnostics_start=self._backend.diagnostics())
         frame_preroll = frame_preroll or {}
         for buffered in cop_preroll:
             recorder.write(buffered.sample, compression=buffered.compression,
@@ -541,6 +544,8 @@ class MainWindow(QMainWindow):
         self._shot_recorder = None
         if recorder is None:
             return None, None, vid_count, shots_path
+        if isinstance(self._backend, DualWbbBackend):
+            recorder.set_capture_context(board_diagnostics_end=self._backend.diagnostics())
         try:
             path = recorder.stop()
         finally:
@@ -902,6 +907,9 @@ class MainWindow(QMainWindow):
 
                 s = self._cop_calc.compute(reading)
                 entries.append(s if s is not None else InvalidCoPSample(reading, "cop_unavailable"))
+
+        if isinstance(self._backend, DualWbbBackend):
+            self._backend.diagnostics()
 
         # The force status is independent of recording and connection messages.
         # Retain historical plots, but explicitly label a stale/invalid snapshot.

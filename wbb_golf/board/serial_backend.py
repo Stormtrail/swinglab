@@ -94,7 +94,7 @@ class SerialBackend(BoardBackend):
                  plate_length_mm: float = 200.0) -> None:
         self._port = port
         self._serial: serial.Serial | None = None
-        self._cal = calibration or CalibrationData.default()
+        self._cal = calibration  # never assume ADC counts are kilograms
         self._buf = bytearray()
         self._is_open = False
         self._last_dual: DualPlateReading | None = None
@@ -111,7 +111,17 @@ class SerialBackend(BoardBackend):
     def orientation(self, value: BoardOrientation) -> None:
         self._orientation = value
 
+    def _calibration_valid(self):
+        import math
+        cal = self._cal
+        return (cal is not None and len(cal.bar_offsets) == len(cal.bar_scales) == 8
+                and len(cal.beam_offsets) == len(cal.beam_scales) == 2
+                and all(math.isfinite(v) for v in cal.bar_offsets + cal.beam_offsets)
+                and all(math.isfinite(v) and v > 0 for v in cal.bar_scales + cal.beam_scales))
+
     def open(self) -> None:
+        if not self._calibration_valid():
+            raise RuntimeError("Serial force plate requires explicit valid calibration; ADC counts are not kilograms")
         port = self._port or find_esp32_port()
         if port is None:
             raise RuntimeError(
@@ -150,6 +160,8 @@ class SerialBackend(BoardBackend):
         This preserves left-right and front-back axes for the existing
         CoPCalculator, SwingDetector, and all downstream processing.
         """
+        if not self._calibration_valid():
+            return None
         dual = self._read_dual()
         if dual is None:
             return None
@@ -178,6 +190,8 @@ class SerialBackend(BoardBackend):
             bottom_right=right.bottom_left + right.bottom_right,
             timestamp=dual.timestamp, left_timestamp=left.timestamp,
             right_timestamp=right.timestamp, device_timestamp_us=dual.device_timestamp_us,
+            left_cells_kg=dual.left.corners, right_cells_kg=dual.right.corners,
+            left_counts=dual.left.source_counts, right_counts=dual.right.source_counts,
         )
 
     def _read_dual(self) -> DualPlateReading | None:
@@ -250,14 +264,14 @@ class SerialBackend(BoardBackend):
             top_right=bar_kg[1],
             bottom_left=bar_kg[2],
             bottom_right=bar_kg[3],
-            timestamp=now,
+            timestamp=now, source_counts=tuple(bar_raw[:4]),
         )
         right = SensorReading(
             top_left=bar_kg[4],
             top_right=bar_kg[5],
             bottom_left=bar_kg[6],
             bottom_right=bar_kg[7],
-            timestamp=now,
+            timestamp=now, source_counts=tuple(bar_raw[4:]),
         )
 
         return DualPlateReading(

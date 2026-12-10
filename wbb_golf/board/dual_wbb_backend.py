@@ -1,6 +1,7 @@
 """Dual Wii Balance Board backend -- two WBBs as left/right foot plates."""
 
 import math
+import time
 
 from .base import BoardBackend, BoardOrientation, SensorReading, remap_for_orientation
 from .serial_backend import DualPlateReading
@@ -31,6 +32,54 @@ class DualWbbBackend(BoardBackend):
         self._last_right_timestamp = -math.inf
         self.dropped_left = 0
         self.dropped_right = 0
+        self._reset_diagnostics()
+
+    def _reset_diagnostics(self):
+        self._seen = {"left": 0, "right": 0}
+        self._fresh = {"left": 0, "right": 0}
+        self._first = {"left": None, "right": None}
+        self._last = {"left": None, "right": None}
+        self._duplicate = {"left": 0, "right": 0}
+        self._pairs = 0
+        self._skew_sum = 0.0
+        self._skew_max = 0.0
+        self._skew_rejected = 0
+        self._interrupted = 0
+        self._previous_open = None
+
+    def _observe(self, side, reading, fresh):
+        self._seen[side] += 1
+        if not fresh:
+            self._duplicate[side] += 1
+            return
+        self._fresh[side] += 1
+        if self._first[side] is None:
+            self._first[side] = reading.timestamp
+        self._last[side] = reading.timestamp
+
+    def diagnostics(self):
+        now = time.monotonic()
+        result = {"pair_tolerance_s": self.max_skew_s, "accepted_pairs": self._pairs,
+                  "rejected_for_skew": self._skew_rejected,
+                  "mean_pair_skew_s": self._skew_sum / self._pairs if self._pairs else None,
+                  "max_pair_skew_s": self._skew_max if self._pairs else None}
+        opened = bool(self.is_open)
+        if self._previous_open is True and not opened:
+            self._interrupted += 1
+        self._previous_open = opened
+        result["connection_interruptions_observed"] = self._interrupted
+        for side, source in (("left", self._left), ("right", self._right)):
+            start, end = self._first[side], self._last[side]
+            result[side] = {"readings_received": self._seen[side],
+                            "fresh_timestamps": self._fresh[side],
+                            "duplicate_or_invalid_timestamps": self._duplicate[side],
+                            "dropped": getattr(self, "dropped_" + side),
+                            "host_rate_hz": (self._fresh[side]-1)/(end-start) if start is not None and end > start else None,
+                            "last_host_timestamp": end,
+                            "seconds_since_last": max(0.0, now-end) if end is not None else None,
+                            "open": bool(source.is_open),
+                            "factory_calibration_present": getattr(source, "_calibration", None) is not None if type(source).__name__ == "HidBackend" else None}
+        return result
 
     @property
     def orientation(self) -> BoardOrientation:
@@ -82,7 +131,9 @@ class DualWbbBackend(BoardBackend):
             if self._left_reading is None:
                 reading = self._left.read()
                 if reading is not None:
-                    if math.isfinite(reading.timestamp) and reading.timestamp > self._last_left_timestamp:
+                    fresh = math.isfinite(reading.timestamp) and reading.timestamp > self._last_left_timestamp
+                    self._observe("left", reading, fresh)
+                    if fresh:
                         self._left_reading = reading
                         self._last_left_timestamp = reading.timestamp
                     else:
@@ -90,7 +141,9 @@ class DualWbbBackend(BoardBackend):
             if self._right_reading is None:
                 reading = self._right.read()
                 if reading is not None:
-                    if math.isfinite(reading.timestamp) and reading.timestamp > self._last_right_timestamp:
+                    fresh = math.isfinite(reading.timestamp) and reading.timestamp > self._last_right_timestamp
+                    self._observe("right", reading, fresh)
+                    if fresh:
                         self._right_reading = reading
                         self._last_right_timestamp = reading.timestamp
                     else:
@@ -100,7 +153,12 @@ class DualWbbBackend(BoardBackend):
             left, right = self._left_reading, self._right_reading
             if abs(left.timestamp - right.timestamp) <= self.max_skew_s:
                 self._left_reading = self._right_reading = None
+                self._pairs += 1
+                skew = abs(left.timestamp - right.timestamp)
+                self._skew_sum += skew
+                self._skew_max = max(self._skew_max, skew)
                 break
+            self._skew_rejected += 1
             if left.timestamp < right.timestamp:
                 self._left_reading = None
                 self.dropped_left += 1
@@ -135,6 +193,8 @@ class DualWbbBackend(BoardBackend):
             top_right=right.top_left + right.top_right,
             bottom_right=right.bottom_left + right.bottom_right,
             timestamp=now, left_timestamp=left.timestamp, right_timestamp=right.timestamp,
+            left_cells_kg=self._last_dual.left.corners, right_cells_kg=self._last_dual.right.corners,
+            left_counts=self._last_dual.left.source_counts, right_counts=self._last_dual.right.source_counts,
         )
 
     @property

@@ -1,6 +1,7 @@
 """CSV reader for playback of recorded sessions."""
 
 import csv
+from .recorder import PROVENANCE_FIELDS
 
 from ..board.base import SensorReading
 from ..processing.cop import CoPSample, InvalidCoPSample
@@ -19,6 +20,12 @@ def load_recording(path: str) -> list[CoPSample | InvalidCoPSample]:
             tr = float(row["raw_tr"])
             bl = float(row["raw_bl"])
             br = float(row["raw_br"])
+            provenance = {}
+            for field in PROVENANCE_FIELDS:
+                values = [row.get(f"{field}_{corner}") for corner in ("tl", "tr", "bl", "br")]
+                if all(v not in (None, "") for v in values):
+                    convert = int if field.endswith("counts") else float
+                    provenance[field] = tuple(convert(v) for v in values)
             raw = SensorReading(
                 top_left=tl, top_right=tr,
                 bottom_left=bl, bottom_right=br,
@@ -26,6 +33,7 @@ def load_recording(path: str) -> list[CoPSample | InvalidCoPSample]:
                 left_timestamp=float(row["left_timestamp"]) if row.get("left_timestamp") else None,
                 right_timestamp=float(row["right_timestamp"]) if row.get("right_timestamp") else None,
                 device_timestamp_us=int(row["device_timestamp_us"]) if row.get("device_timestamp_us") else None,
+                **provenance,
             )
 
             if row.get("cop_valid") == "0":

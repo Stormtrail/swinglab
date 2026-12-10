@@ -300,4 +300,5 @@ class HidBackend(BoardBackend):
             bottom_left=_interpolate_kg(bl, self._calibration.bottom_left),
             bottom_right=_interpolate_kg(br, self._calibration.bottom_right),
             timestamp=time.monotonic(),
+            source_counts=(tl, tr, bl, br),
         )

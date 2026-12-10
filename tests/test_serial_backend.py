@@ -62,7 +62,7 @@ class FakeSerial:
 def _make_backend(frame_data: bytes,
                   cal: CalibrationData | None = None) -> SerialBackend:
     """Create a SerialBackend with a fake serial port pre-loaded with data."""
-    backend = SerialBackend(calibration=cal)
+    backend = SerialBackend(calibration=cal if cal is not None else CalibrationData.default())
     backend._serial = FakeSerial(frame_data)
     backend._is_open = True
     return backend
@@ -237,3 +237,12 @@ class TestCalibration:
         assert reading is not None
         assert reading.top_left == 0.0
         assert reading.total == 0.0
+
+
+def test_uncalibrated_serial_never_emits_kg():
+    backend = SerialBackend()
+    backend._serial = FakeSerial(_build_frame([100] * 8, [0,0]))
+    backend._is_open = True
+    assert backend.read() is None
+    with pytest.raises(RuntimeError, match="explicit valid calibration"):
+        backend.open()

@@ -26,6 +26,17 @@ def get_data_dir() -> str:
     return os.path.join(base, "data")
 
 
+PROVENANCE_FIELDS = ("left_cells_kg", "right_cells_kg", "source_counts",
+                     "left_counts", "right_counts", "pre_tare_cells_kg")
+PROVENANCE_COLUMNS = [f"{field}_{corner}" for field in PROVENANCE_FIELDS
+                      for corner in ("tl", "tr", "bl", "br")]
+
+
+def _provenance_values(reading):
+    return [value for field in PROVENANCE_FIELDS
+            for value in (getattr(reading, field) or ("", "", "", ""))]
+
+
 COLUMNS = [
     "timestamp", "cop_x", "cop_y", "total_kg",
     "pct_left", "pct_right", "pct_front", "pct_back",
@@ -37,7 +48,7 @@ COLUMNS = [
     "torque_nm",
     "cop_valid", "invalid_reason",
     "left_timestamp", "right_timestamp", "device_timestamp_us",
-]
+] + PROVENANCE_COLUMNS
 
 
 class SwingRecorder:
@@ -113,6 +124,7 @@ class SwingRecorder:
                 right_timestamp=sample.raw.right_timestamp,
                 device_timestamp_us=sample.raw.device_timestamp_us,
             )
+            row.update(zip(PROVENANCE_COLUMNS, _provenance_values(sample.raw)))
             self._writer.writerow([row[column] for column in COLUMNS])
             return
         self._writer.writerow([
@@ -137,7 +149,7 @@ class SwingRecorder:
             f"{torque.torque_nm:.3f}" if torque else "",
             1, "",
             sample.raw.left_timestamp, sample.raw.right_timestamp, sample.raw.device_timestamp_us,
-        ])
+        ] + _provenance_values(sample.raw))
 
     def add_event(self, kind: str, source: str, timestamp: float,
                   external_id: str | None = None) -> None:

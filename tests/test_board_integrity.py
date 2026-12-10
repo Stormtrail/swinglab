@@ -97,3 +97,29 @@ def test_hid_sensor_bytes_are_only_sensor_values():
     assert (sample.top_left, sample.top_right, sample.bottom_left, sample.bottom_right) == (0, 17, 25.5, 17)
     backend._calibration = None
     assert backend.read() is None
+
+def test_dual_native_channels_survive_orientation_tare_and_csv(tmp_path):
+    left, lq = board()
+    right, rq = board()
+    lq.append(SensorReading(1,2,3,4,1.0,source_counts=(101,102,103,104)))
+    rq.append(SensorReading(5,6,7,8,1.01,source_counts=(205,206,207,208)))
+    backend = DualWbbBackend(left,right)
+    backend.orientation = BoardOrientation.PORTRAIT
+    raw = backend.read()
+    assert raw.left_cells_kg == (1,2,3,4)
+    assert raw.right_cells_kg == (5,6,7,8)
+    assert raw.left_counts == (101,102,103,104)
+    transformed = TareOffsets(.1,.2,.3,.4).apply(raw)
+    recorder = SwingRecorder(str(tmp_path))
+    path = recorder.start()
+    recorder.write(CoPCalculator().compute(transformed))
+    recorder.write(InvalidCoPSample(raw, "tare"))
+    recorder.stop()
+    loaded = load_recording(path)
+    assert loaded[0].raw == transformed
+    assert loaded[1].raw == raw
+    diag = backend.diagnostics()
+    assert diag["accepted_pairs"] == 1
+    assert diag["mean_pair_skew_s"] == pytest.approx(.01)
+    assert diag["left"]["fresh_timestamps"] == 1
+    assert diag["right"]["fresh_timestamps"] == 1

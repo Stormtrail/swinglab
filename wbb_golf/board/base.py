@@ -57,6 +57,17 @@ class SensorReading:
     left_timestamp: float | None = None
     right_timestamp: float | None = None
     device_timestamp_us: int | None = None
+    # Native board corner order TL, TR, BL, BR, before orientation/software tare.
+    left_cells_kg: tuple[float, ...] | None = None
+    right_cells_kg: tuple[float, ...] | None = None
+    source_counts: tuple[int, ...] | None = None
+    left_counts: tuple[int, ...] | None = None
+    right_counts: tuple[int, ...] | None = None
+    pre_tare_cells_kg: tuple[float, ...] | None = None
+
+    @property
+    def corners(self):
+        return (self.top_left, self.top_right, self.bottom_left, self.bottom_right)
 
     @property
     def total(self) -> float:
@@ -90,6 +101,7 @@ class TareOffsets:
         pressure readings on one side of the board (see SHA-36).
         """
         return replace(reading,
+            pre_tare_cells_kg=reading.pre_tare_cells_kg or reading.corners,
             top_left=max(0.0, reading.top_left - self.top_left),
             top_right=max(0.0, reading.top_right - self.top_right),
             bottom_left=max(0.0, reading.bottom_left - self.bottom_left),
