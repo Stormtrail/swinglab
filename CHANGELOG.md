@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Introduce SwingLab 1.2 branding: original concept/software by Shanktuary,
+  continued development by Stormtrail. Retain upstream version and Git build ID.
+- Add fixed-scale interpolated heat maps, configurable visualization slots,
+  foot load, quadrant and total-load alternatives, an optional Studio palette
+  and preset, and a synchronized simulated preview gallery.
+- Include force-only recordings in the library, mark personal references,
+  compare pressure/CoP recordings with elapsed time or manual checkpoint
+  alignment and optional descriptive ranges. Save manual review annotations
+  in independent sidecars and display timestamped camera snapshots if available.
+  No prescribed targets, grades, audible feedback or automated coaching added.
+
 - Preserve the current board on failed candidate connection and release both
   unused dual-board candidates, including partial-open failures. Label live,
   unavailable, stale and replay force data separately from capture messages;

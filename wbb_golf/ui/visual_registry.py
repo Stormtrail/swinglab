@@ -79,7 +79,7 @@ class VisualPanel(QWidget):
             self.stack.addWidget(widget)
         self.selector.setToolTip(VISUALS[key].description)
         self.stack.setCurrentWidget(self._widgets[key])
-        if self._last:
+        if self._last and key not in ("pressure_map", "balance", "pressure", "vertical"):
             feed_visual(self._widgets[key], key, *self._last)
         self.selection_changed.emit(key)
 

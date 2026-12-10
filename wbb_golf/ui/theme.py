@@ -17,6 +17,7 @@ class ThemeMode(Enum):
     DARK = "dark"
     LIGHT = "light"
     MASTERS = "masters"
+    STUDIO = "studio"
 
 
 DARK_PALETTE: dict[str, str] = {
@@ -107,10 +108,25 @@ MASTERS_PALETTE: dict[str, str] = {
     "scrollbar_handle": "#1e6b42",
 }
 
+# Optional modern slate palette; classic themes remain untouched.
+STUDIO_PALETTE = {
+    **DARK_PALETTE,
+    "window_bg": "#111820", "panel_bg": "#18232e", "surface": "#223344",
+    "border": "#3e5263", "border_hover": "#7995aa", "text": "#f4f7fb",
+    "text_secondary": "#c5d4e0", "text_muted": "#b4c3d0",
+    "text_placeholder": "#b4c3d0", "button_bg": "#294355",
+    "button_hover": "#395c70", "button_active": "#3d6075",
+    "input_bg": "#182b38", "sidebar_bg": "#18232e", "toolbar_bg": "#111820",
+    "brand_color": "#8ed9df", "accent": "#8ed9df", "plot_bg": "#101923",
+    "plot_fg": "#f4f7fb", "plot_grid": "#3b5366", "canvas_bg": "#101923",
+    "dialog_bg": "#18232e", "scrollbar_bg": "#18232e", "scrollbar_handle": "#527a92",
+}
+
 _PALETTES: dict[ThemeMode, dict[str, str]] = {
     ThemeMode.DARK: DARK_PALETTE,
     ThemeMode.LIGHT: LIGHT_PALETTE,
     ThemeMode.MASTERS: MASTERS_PALETTE,
+    ThemeMode.STUDIO: STUDIO_PALETTE,
 }
 
 # Display labels for the theme selector UI.
@@ -118,6 +134,7 @@ THEME_LABELS: dict[ThemeMode, str] = {
     ThemeMode.DARK: "Dark",
     ThemeMode.LIGHT: "Light",
     ThemeMode.MASTERS: "Masters",
+    ThemeMode.STUDIO: "Studio",
 }
 
 _CONFIG_DIR = Path.home() / ".config" / "shanktuary"
@@ -152,7 +169,7 @@ def current_theme() -> dict[str, str]:
 
 def available_themes() -> list[ThemeMode]:
     """Return all registered theme modes in display order."""
-    return [ThemeMode.DARK, ThemeMode.LIGHT, ThemeMode.MASTERS]
+    return [ThemeMode.DARK, ThemeMode.LIGHT, ThemeMode.MASTERS, ThemeMode.STUDIO]
 
 
 def set_mode(mode: ThemeMode) -> None:

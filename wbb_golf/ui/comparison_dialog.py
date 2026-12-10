@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QComboBox,
-    QSlider, QFileDialog, QCheckBox, QMessageBox, QScrollArea, QWidget,
+    QSlider, QFileDialog, QCheckBox, QMessageBox, QScrollArea, QWidget, QTableWidget, QTableWidgetItem,
 )
 from ..recording.review import RecordingReview, CHECKPOINTS, consistency_range
 from ..recording.recorder import get_data_dir
@@ -68,6 +68,12 @@ class ComparisonDialog(QDialog):
         self.info = QLabel("")
         self.info.setWordWrap(True)
         layout.addWidget(self.info)
+        self.checkpoint_table = QTableWidget(5, 3)
+        self.checkpoint_table.setHorizontalHeaderLabels(["Checkpoint", "Current L/R", "Reference L/R"])
+        self.checkpoint_table.verticalHeader().hide()
+        self.checkpoint_table.setMinimumHeight(160)
+        self.checkpoint_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        layout.addWidget(self.checkpoint_table)
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setAccessibleName("Recorded sample")
         layout.addWidget(self.slider)
@@ -165,6 +171,9 @@ class ComparisonDialog(QDialog):
     def show_sample(self):
         review = self.selected()
         if not review:
+            self.sample_info.setText('No recording selected.')
+            self.snapshot.clear()
+            self.snapshot.setText('Timestamped camera image unavailable')
             return
         i = self.slider.value()
         sample = review.samples[i]
@@ -198,6 +207,14 @@ class ComparisonDialog(QDialog):
         self.snapshot.setText("Timestamped camera image unavailable")
 
     def refresh(self):
+        for row, name in enumerate(CHECKPOINTS):
+            self.checkpoint_table.setItem(row, 0, QTableWidgetItem(name))
+            for col, review in enumerate((self.current, self.reference), 1):
+                text = "—"
+                if review and name in review.checkpoints:
+                    sample = review.samples[review.checkpoints[name]]
+                    text = "Unavailable" if isinstance(sample, InvalidCoPSample) else f"{sample.pct_left:.0f}% / {sample.pct_right:.0f}%"
+                self.checkpoint_table.setItem(row, col, QTableWidgetItem(text))
         self.plot.clear()
         key = self.metric.currentData()
         align = self.alignment.currentData()

@@ -490,3 +490,25 @@ def test_gallery_uses_one_sample_for_all_views(qt_app, monkeypatch):
     assert len({id(item[1]) for item in seen}) == 1
     assert len({item[2] for item in seen}) == 1
     dialog.reject()
+
+def test_comparison_dialog_and_force_only_library(qt_app, tmp_path, monkeypatch):
+    from wbb_golf.ui.comparison_dialog import ComparisonDialog
+    from wbb_golf.ui.shot_library_dialog import _scan_shots
+    recorder = SwingRecorder(str(tmp_path))
+    path = recorder.start()
+    calc = CoPCalculator()
+    for i in range(5):
+        recorder.write(calc.compute(SensorReading(20+i, 20, 20, 20, i*.05)))
+    recorder.stop()
+    assert len(_scan_shots(str(tmp_path))) == 1
+    dialog = ComparisonDialog(current=path)
+    dialog.open_recording("reference", path)
+    assert len(dialog.plot.listDataItems()) == 2
+    dialog.subject.setCurrentIndex(0)
+    dialog.slider.setValue(2)
+    dialog.checkpoint.setCurrentText("Impact")
+    dialog.set_checkpoint()
+    assert dialog.current.checkpoints["Impact"] == 2
+    dialog.favorite.setChecked(True)
+    assert _scan_shots(str(tmp_path))[0]["reference"]
+    dialog.reject()

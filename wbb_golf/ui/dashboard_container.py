@@ -377,10 +377,20 @@ class DashboardContainer(QMainWindow):
         gallery_action = QAction("Visualization Preview…", self)
         gallery_action.triggered.connect(self.open_visualization_gallery)
         menu.addAction(gallery_action)
-        reset_action = QAction("Reset Layout", self)
+        studio_action = QAction("Studio visualization preset", self)
+        studio_action.triggered.connect(self.use_studio_visuals)
+        menu.addAction(studio_action)
+        reset_action = QAction("Restore Classic Layout", self)
         reset_action.triggered.connect(self.reset_layout)
         menu.addAction(reset_action)
         menu.exec(event.globalPos())
+
+    def use_studio_visuals(self) -> None:
+        choices = {"lop": "pressure_map", "heatmap": "quadrants",
+                   "balance": "foot_load", "pressure": "vertical"}
+        for slot, key in choices.items():
+            self._visual_panels[slot].select(key)
+        save_visual_choices(choices)
 
     def open_visualization_gallery(self) -> None:
         from .visualization_gallery import VisualizationGallery

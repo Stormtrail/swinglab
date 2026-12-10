@@ -59,8 +59,9 @@ class QuadrantLoadWidget(QWidget):
         for i, (name, load) in enumerate(zip(("Left front", "Right front", "Left back", "Right back"), loads)):
             pct = min(100, max(0, 100 * load / sample.total_kg)) if sample.total_kg > 0 else 0
             self._cells[i].setText(f"{name}\\n{pct:.0f}%")
-            self._cells[i].setStyleSheet(f"background: rgb({int(35+2*pct)}, {int(55+1.5*pct)}, 100); "
-                                         "color: white; border-radius: 5px; font-weight: bold;")
+            background = f"#{int(35+2*pct):02x}{int(55+1.5*pct):02x}64"
+            foreground = theme.readable_color("white", background)
+            self._cells[i].setStyleSheet(f"background: {background}; color: {foreground}; border-radius: 5px; font-weight: bold;")
 
     def clear_data(self):
         for label, name in zip(self._cells, ("Left front", "Right front", "Left back", "Right back")):
