@@ -429,3 +429,28 @@ def test_compact_layout_saves_normal_docks_and_toolbar_focus(make_window, qt_app
         if control.isVisible():
             assert control.focusPolicy() != Qt.NoFocus
             assert control.accessibleName() or getattr(control, "text", lambda: "")()
+import pytest
+from wbb_golf.board.base import SensorReading
+from wbb_golf.processing.cop import CoPCalculator
+
+def test_heatmap_fixed_distribution_scale(qt_app):
+    from wbb_golf.ui.heat_map import HeatMapWidget
+    calc = CoPCalculator()
+    widget = HeatMapWidget()
+    widget.show()
+    widget.update(calc.compute(SensorReading(20, 20, 20, 20, 0)))
+    assert widget._image.image.min() == pytest.approx(.25)
+    widget.update(calc.compute(SensorReading(40, 40, 40, 40, 1)))
+    assert widget._image.image.max() == pytest.approx(.25)
+    widget.close()
+
+def test_heatmap_fixed_loading_scale(qt_app):
+    from wbb_golf.ui.heat_map import HeatMapWidget
+    calc = CoPCalculator()
+    widget = HeatMapWidget(mode="loading")
+    widget.show()
+    widget.update(calc.compute(SensorReading(10, 10, 10, 10, 0)))
+    assert widget._image.image.max() == pytest.approx(.2)
+    widget.update(calc.compute(SensorReading(20, 20, 20, 20, 1)))
+    assert widget._image.image.max() == pytest.approx(.4)
+    widget.close()

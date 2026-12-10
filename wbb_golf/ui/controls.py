@@ -25,7 +25,7 @@ class ControlsWidget(QWidget):
         layout = FlowLayout(self)
 
         # Brand label
-        self._brand = QLabel("Shanktuary Swing Lab")
+        self._brand = QLabel("SwingLab 1.2")
         layout.addWidget(self._brand)
 
         # Add Player button — prominent, always visible

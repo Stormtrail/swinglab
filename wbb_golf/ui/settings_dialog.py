@@ -219,9 +219,12 @@ class SettingsDialog(QDialog):
 
         from ..updater import current_version
         ver_row = QHBoxLayout()
-        ver_row.addWidget(QLabel("Version:"))
+        ver_row.addWidget(QLabel("Upstream version:"))
         ver_row.addStretch()
         ver_row.addWidget(QLabel(current_version()))
+        credits = QLabel("SwingLab 1.2\nOriginal concept and software: Shanktuary\nContinued development: Stormtrail")
+        credits.setWordWrap(True)
+        about_layout.addWidget(credits)
         about_layout.addLayout(ver_row)
 
         # Identify the fork's checked-out revision separately from its upstream package version.

@@ -103,7 +103,7 @@ class FirstLaunchDialog(QDialog):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Welcome to Shanktuary Swing Lab")
+        self.setWindowTitle("Welcome to SwingLab 1.2")
         self.setMinimumWidth(540)
         self.setMinimumHeight(300)
         self.setModal(True)
@@ -142,7 +142,7 @@ class FirstLaunchDialog(QDialog):
         lay.setSpacing(12)
         lay.addStretch()
 
-        title = QLabel("Welcome to Shanktuary Swing Lab!")
+        title = QLabel("Welcome to SwingLab 1.2!")
         title.setAlignment(Qt.AlignCenter)
         title.setStyleSheet("font-size: 20px; font-weight: bold; padding: 8px;")
         lay.addWidget(title)

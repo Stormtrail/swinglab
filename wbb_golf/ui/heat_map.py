@@ -19,8 +19,11 @@ class HeatMapWidget(pg.PlotWidget):
     GRID_W = 50   # columns (left-right)
     GRID_H = 28   # rows (back-front)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, mode="distribution"):
         super().__init__(parent)
+        if mode not in ("distribution", "loading"):
+            raise ValueError("Unknown heat-map mode")
+        self.mode = mode
         self.setLabel("bottom", "Left-Right", units="mm")
         self.setLabel("left", "Back-Front", units="mm")
         self.getAxis("bottom").enableAutoSIPrefix(False)
@@ -54,6 +57,7 @@ class HeatMapWidget(pg.PlotWidget):
         self._lut = self._make_inferno_lut()
         self._image.setLookupTable(self._lut)
         self._image.setLevels([0, 1])
+        self.setToolTip("Interpolated grouped corner loads, not a measured footprint. Colors use a fixed scale.")
 
         # Board outline
         self._board_rect = pg.PlotDataItem(
@@ -109,13 +113,10 @@ class HeatMapWidget(pg.PlotWidget):
         # Bilinear interpolation
         grid = self._w_bl * bl + self._w_br * br + self._w_tl * tl + self._w_tr * tr
 
-        # Normalize to [0, 1]
-        gmin = grid.min()
-        gmax = grid.max()
-        if gmax > gmin:
-            grid = (grid - gmin) / (gmax - gmin)
-        else:
-            grid = np.zeros_like(grid)
+        # Fixed scale: distribution is a share of total load, not frame-min/max.
+        # Loading is displayed against a fixed 50 kg-equivalent corner scale.
+        denominator = sample.total_kg if self.mode == "distribution" else 50.0
+        grid = np.clip(grid / denominator, 0, 1) if denominator > 0 else np.zeros_like(grid)
 
         self._image.setImage(grid.T, autoLevels=False)
         # ImageItem needs an actual pixel array before mapping to millimetres.
@@ -135,6 +136,6 @@ class HeatMapWidget(pg.PlotWidget):
             axis = self.getAxis(axis_name)
             axis.setTextPen(t["plot_fg"])
             axis.setPen(t["text_secondary"])
-        self.setTitle("Pressure Heat Map", color=t["plot_fg"])
+        self.setTitle("Interpolated load: 0–100% of total" if self.mode == "distribution" else "Interpolated load: 0–50 kg per region", color=t["plot_fg"])
         self._board_rect.setPen(pg.mkPen(t["plot_fg"], width=2))
         self._dot.setPen(pg.mkPen(t["plot_fg"], width=2))

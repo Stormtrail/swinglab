@@ -99,7 +99,7 @@ class MainWindow(QMainWindow):
     def __init__(self, backend: BoardBackend | None = None,
                  playback_file: str | None = None):
         super().__init__()
-        self.setWindowTitle("Shanktuary Swing Lab")
+        self.setWindowTitle("SwingLab 1.2")
         self.setMinimumSize(640, 360)
         available = self.screen().availableGeometry()
         self.resize(max(640, min(1280, available.width() - 24)),
