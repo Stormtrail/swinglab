@@ -68,6 +68,23 @@ def _scan_shots(data_dir: str) -> list[dict]:
         })
 
     # Sort newest first
+    # Include force-only recordings, not just Nova companions.
+    known = {entry["csv_path"] for entry in results}
+    from ..recording.review import review_path
+    for fname in os.listdir(data_dir):
+        if not fname.startswith("swing_") or not fname.endswith(".csv"):
+            continue
+        csv_path = os.path.join(data_dir, fname)
+        if csv_path in known:
+            continue
+        tag = fname[len("swing_"):-len(".csv")]
+        results.append({"csv_path": csv_path, "shots_path": None,
+                        "timestamp_tag": tag, "date_str": tag, "shots": []})
+    for entry in results:
+        try:
+            entry["reference"] = json.loads(review_path(entry["csv_path"]).read_text(encoding="utf-8")).get("reference") is True
+        except (OSError, ValueError, AttributeError):
+            entry["reference"] = False
     results.sort(key=lambda r: r["timestamp_tag"], reverse=True)
     return results
 
@@ -116,13 +133,13 @@ class ShotLibraryDialog(QDialog):
                     shot = s
                     break
             if shot is None:
-                shot = entry["shots"][0]
+                shot = entry["shots"][0] if entry["shots"] else {}
 
             ball = shot.get("BallData", {})
             club = shot.get("ClubData", {})
 
             values = [
-                entry["date_str"],
+                ("★ " if entry["reference"] else "") + entry["date_str"],
                 _fmt(ball.get("Speed"), " mph", 1),
                 _fmt(club.get("Speed"), " mph", 1),
                 _fmt(ball.get("TotalSpin"), " rpm", 0),
@@ -141,8 +158,7 @@ class ShotLibraryDialog(QDialog):
 
         if not self._entries:
             empty = QLabel(
-                "No shots found. Record a swing with a launch monitor "
-                "connected to see shots here."
+                "No recordings found. Capture a swing to see it here."
             )
             empty.setAlignment(Qt.AlignCenter)
             empty.setWordWrap(True)
@@ -154,6 +170,10 @@ class ShotLibraryDialog(QDialog):
         trackman_btn = QPushButton("Associate Trackman CSV...")
         trackman_btn.clicked.connect(self._open_trackman)
         btn_row.addWidget(trackman_btn)
+
+        compare_btn = QPushButton("Compare recordings…")
+        compare_btn.clicked.connect(self._open_comparison)
+        btn_row.addWidget(compare_btn)
 
         browse_btn = QPushButton("Browse CSV...")
         browse_btn.setToolTip("Open a CSV file directly")
@@ -182,6 +202,12 @@ class ShotLibraryDialog(QDialog):
     def browse_requested(self) -> bool:
         """True if the user clicked 'Browse CSV...' instead of selecting a shot."""
         return self.result() == QDialog.Rejected
+
+    def _open_comparison(self):
+        from .comparison_dialog import ComparisonDialog
+        row = self._table.currentRow()
+        current = self._entries[row]["csv_path"] if 0 <= row < len(self._entries) else None
+        ComparisonDialog(self, current).exec()
 
     def _open_trackman(self) -> None:
         from .trackman_association_dialog import TrackmanAssociationDialog
