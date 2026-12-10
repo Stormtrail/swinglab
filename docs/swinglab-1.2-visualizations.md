@@ -67,3 +67,14 @@ original dashboard arrangement and all original graphics remain available.
 
 See [the physical validation workflow](physical-board-trackman-validation.md)
 for the hardware and export collection plan.
+
+## Automated validation
+
+- Complete suite: 785 passed, zero skipped.
+- Responsive dashboard and settings tests: five passed at each of 100%,
+  125%, 150%, 175% and 200% DPI. Dashboard matrix: five logical sizes,
+  four themes (100 window/scale/theme combinations).
+- Focused tests cover the original widget restoration, new selector during
+  recording mode, fixed heat-map scale, one-sample gallery synchronization,
+  force-only library and persisted reference/checkpoints, aligned curves,
+  and consistency gaps. Physical data and mixed-monitor behavior untested.
