@@ -316,3 +316,17 @@ A = added; M = modified. All names, statuses and line counts are generated from 
 | M | `wbb_golf/updater.py` | 16 | 0 |
 
 **Total: 75 files, 5,244 additions, 617 deletions.**
+
+### Focused physical testing freeze addendum
+
+The audit application snapshot above remains pinned to 2c06dfe. Subsequent
+narrow hardware-readiness patches (c5fb927, d031dc8, 5814375) enforce
+unloaded/distinct physical tare, preserve native eight-corner samples and
+counts, export pairing diagnostics, reject uncalibrated serial measurements
+and break visual histories on invalid data. See
+[physical testing freeze](physical-testing-freeze.md) for reproduction,
+exact data contracts, limitations and the efficient physical test sequence.
+
+Final application/test revision following the focused pass: b8f31e0. Full
+suite: 791 passed, zero skipped (54.09 seconds). Feature freeze now active
+pending physical board diagnostics and recordings.

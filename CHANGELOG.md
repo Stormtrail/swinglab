@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Require fresh unloaded observations after dual-board assignment; automatic
+  and manual physical tare reject loaded, duplicate and invalid readings.
+- Retain native individual board corner loads and available ADC counts,
+  plus pre-software-tare grouped values and per-board timestamps; export
+  cumulative dual-Wii acquisition/pairing diagnostics at capture start/end.
+- Reject serial measurements without explicit valid calibration instead of
+  silently treating raw counts as kg.
+- Break visual histories on invalid readings and clear stale spatial maps;
+  preserve actual sample time during video review.
+
 - Introduce SwingLab 1.2 branding: original concept/software by Shanktuary,
   continued development by Stormtrail. Retain upstream version and Git build ID.
 - Add fixed-scale interpolated heat maps, configurable visualization slots,
